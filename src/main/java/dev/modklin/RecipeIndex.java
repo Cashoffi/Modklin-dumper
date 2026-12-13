@@ -55,6 +55,35 @@ final class RecipeIndex implements Source {
         indexed = true;
     }
 
+    // EMI appends a preview index, sometimes preceded by "source/".
+    private static final java.util.regex.Pattern GROUP = java.util.regex.Pattern.compile(
+        "^/[^/]+_grouped/(.+?)(?:/(?:source/)?[0-9]+)?$");
+
+    static String groupedPath(String path) {
+        var match = GROUP.matcher(path);
+        return match.matches() ? match.group(1) : null;
+    }
+
+    private RecipeHolder<?> groupedHolder(String category, Card card, Slot output) {
+        if (card.id() == null) return null;
+        String path = groupedPath(card.id().getPath());
+        if (path == null) return null;
+        var holder = byId.get(card.id().withPath(path));
+        if (holder == null) return null;
+        try {
+            var recipe = holder.value();
+            var type = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());
+            if (type == null || !category.equals(type.toString())) return null;
+            var result = recipe.getResultItem(access);
+            if (result.isEmpty()) return null;
+            // Upgrade previews inherit colors and inventory size from the example input.
+            return output.variants().stream().anyMatch(v -> v.id().equals(itemId(result))
+                && v.count() == result.getCount()) ? holder : null;
+        } catch (Exception | LinkageError ignored) {
+            return null;
+        }
+    }
+
     RecipeHolder<?> direct(Card card) {
         var backing = card.backing() == null ? null : byId.get(card.backing());
         return backing != null || card.id() == null ? backing : byId.get(card.id());
@@ -78,6 +107,11 @@ final class RecipeIndex implements Source {
             else return fallback;
         }
         if (inputs.isEmpty() || output == null) return fallback;
+        var grouped = groupedHolder(category, card, output);
+        if (grouped != null) {
+            if (!used.add(grouped.id())) return List.of();
+            return List.of(new Match(grouped, card.slots()));
+        }
         if (!indexed) indexResults();
         var matches = new ArrayList<Match>();
         boolean found = false;
