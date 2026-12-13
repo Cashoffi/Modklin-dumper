@@ -11,6 +11,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Registry;
 import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceProvider;
@@ -29,6 +30,8 @@ final class Dump implements Source, Bridge.Job {
     private final boolean emi;
     private record Pending(int index, Card card) {}
     private final Queue<Pending> pending = new ArrayDeque<>();
+    private final Set<ResourceLocation> matched = new HashSet<>();
+    private final Map<String, Integer> remaining = new TreeMap<>();
     private int managed, synthetic, dataMaps, encoded, recovered;
 
     private final Minecraft mc = Minecraft.getInstance();
@@ -101,6 +104,7 @@ final class Dump implements Source, Bridge.Job {
     public boolean step() throws IOException {
         if (level != mc.level) throw new IOException("Мир изменился");
         long deadline = System.nanoTime() + 6_000_000;
+        if (!recipes.indexUntil(deadline)) return false;
         while (index < categories.size()) {
             var category = categories.get(index);
             if (layout == null) {
@@ -155,8 +159,14 @@ final class Dump implements Source, Bridge.Job {
         write("categories", rows);
         write("errors", errors);
         publish();
-        Bridge.chat("recipe_manager " + managed + ", synthetic_emi " + synthetic + ", datamap " + dataMaps
-            + ", raw_json " + encoded + "/" + managed + ", из ресурсов " + recovered);
+        String coverage = "RecipeManager " + recipes.size() + ", уникальных ID в дампе " + matched.size()
+            + ", recipe_manager " + managed + ", synthetic_emi " + synthetic + ", datamap " + dataMaps
+            + ", raw_json " + encoded + "/" + managed + ", из ресурсов " + recovered;
+        Bridge.chat(coverage);
+        var log = com.mojang.logging.LogUtils.getLogger();
+        log.info("Modklin {}", coverage);
+        log.info("Modklin synthetic_emi top 10 {}", remaining.entrySet().stream()
+            .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(10).toList());
         Bridge.chat("Категорий " + rows.size() + ", фонов " + images + ", рецептов " + total
             + ", тегов " + tagCount + ", ошибок " + errors.size() + ". " + icons.summary() + ". " + output);
         return true;
@@ -174,29 +184,18 @@ final class Dump implements Source, Bridge.Job {
                 managed++;
                 key = holder.id().toString();
                 source = "recipe_manager";
-                try {
-                    var ops = RegistryOps.create(JsonOps.INSTANCE, mc.level.registryAccess());
-                    raw = Recipe.CODEC.encodeStart(ops, holder.value()).getOrThrow();
-                    encoded++;
-                } catch (Exception | LinkageError e) {
-                    failure = e.toString();
-                    try {
-                        var server = mc.getSingleplayerServer();
-                        if (server != null) {
-                            raw = readRecipe(server.getResourceManager(), holder.id());
-                            recovered++;
-                            encoded++;
-                            failure = null;
-                        }
-                    } catch (Exception | LinkageError fallback) {
-                        failure += " | ResourceManager: " + fallback;
-                    }
-                }
+                matched.add(holder.id());
+                var data = encode(holder);
+                raw = data.json();
+                failure = data.error();
+                if (raw != null) encoded++;
+                if (data.recovered()) recovered++;
             } else if (RecipeIndex.isTable(id)) {
                 dataMaps++;
                 source = "datamap";
             } else {
                 synthetic++;
+                remaining.merge(id, 1, Integer::sum);
                 source = "synthetic_emi";
             }
             JSON.toJson(new RecipeRow(key, id, card.width(), card.height(), match.slots(), source, raw, failure),
@@ -216,6 +215,24 @@ final class Dump implements Source, Bridge.Job {
         } catch (Exception | LinkageError e) {
             error("background", e);
 
+        }
+    }
+
+    record Encoded(JsonElement json, String error, boolean recovered) {}
+
+    static Encoded encode(RecipeHolder<?> holder) {
+        var client = Minecraft.getInstance();
+        try {
+            var ops = RegistryOps.create(JsonOps.INSTANCE, client.level.registryAccess());
+            return new Encoded(Recipe.CODEC.encodeStart(ops, holder.value()).getOrThrow(), null, false);
+        } catch (Exception | LinkageError e) {
+            var server = client.getSingleplayerServer();
+            if (server == null) return new Encoded(null, e.toString(), false);
+            try {
+                return new Encoded(readRecipe(server.getResourceManager(), holder.id()), null, true);
+            } catch (Exception | LinkageError fallback) {
+                return new Encoded(null, e + " | ResourceManager: " + fallback, false);
+            }
         }
     }
 

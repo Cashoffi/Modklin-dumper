@@ -55,7 +55,44 @@ public final class ContractCheck implements Source {
         Files.delete(root);
     }
 
+    private static void resolver() {
+        var real = ResourceLocation.parse("create:crushing/ore");
+        for (String id : List.of("toomanyrecipeviewers:/create/crushing/ore", "jei:/machine/create/crushing/ore",
+                "rei:create/crushing/ore", "almostunified:/create/crushing/ore", "emi:/create/crushing/ore",
+                "create:/crushing/ore", "create:/machine/crushing/ore")) {
+            assert RecipeIndex.unwrap(ResourceLocation.parse(id)).contains(real) : id;
+        }
+        assert RecipeIndex.unwrap(null).isEmpty();
+        assert RecipeIndex.unwrap(real).isEmpty();
+        assert RecipeIndex.unwrap(ResourceLocation.parse("test:/machine_grouped/path/0")).isEmpty();
+
+        var a = item("test:a");
+        var b = item("test:b");
+        var shown = List.of(slot(null, a, b));
+        assert RecipeIndex.covers(shown, List.of(List.of(slot(null, a)), List.of(slot(null, b))));
+        assert !RecipeIndex.covers(shown, List.of(List.of(slot(null, a)), List.of(slot(null, a))));
+        assert !RecipeIndex.covers(shown, List.of(shown, shown));
+
+        String type = "test:mixing";
+        var json = com.google.gson.JsonParser.parseString("""
+            {"ingredients":[{"item":"test:a"},{"fluid":"test:water","amount":250}],
+             "results":[{"id":"test:b"},{"id":"test:steam","amount":100,"chance":0.5}]}
+            """).getAsJsonObject();
+        var water = slot(null, new Variant("test:water", 250, null, null, "fluid"));
+        var result = Slot.create(4, 8, 18, 18, "output", List.of(b), null, 1, 1);
+        var steam = Slot.create(8, 8, 18, 18, "output",
+            List.of(new Variant("test:steam", 100, null, null, "fluid")), null, 100, 0.5);
+        var signature = RecipeSignature.json(type, json, null);
+        var slots = List.of(result, steam, water, slot(null, a));
+        assert signature.equals(RecipeSignature.from(type, slots));
+        assert !signature.equals(RecipeSignature.from("test:other", slots));
+        assert !signature.equals(RecipeSignature.from(type, List.of(result, steam, water, water, slot(null, a))));
+        json.getAsJsonArray("ingredients").get(1).getAsJsonObject().addProperty("amount", 251);
+        assert !signature.equals(RecipeSignature.json(type, json, null));
+    }
+
     public static void main(String[] args) throws IOException {
+        resolver();
         resources();
         cleanup();
         for (String suffix : List.of("", "/source/0", "/17")) {

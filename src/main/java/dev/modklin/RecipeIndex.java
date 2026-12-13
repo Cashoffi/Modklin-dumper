@@ -15,11 +15,19 @@ final class RecipeIndex implements Source {
     private final Map<ResourceLocation, RecipeHolder<?>> byId = new TreeMap<>();
     private final Map<Key, List<RecipeHolder<?>>> candidates = new HashMap<>();
     private final Set<ResourceLocation> used = new HashSet<>();
-    private boolean indexed;
+    private final Map<String, Map<String, RecipeHolder<?>>> paths = new HashMap<>();
+    private final Map<RecipeSignature, List<RecipeHolder<?>>> signatures = new HashMap<>();
+    private final Iterator<RecipeHolder<?>> pending;
+    private static final Set<String> BRIDGES = Set.of("toomanyrecipeviewers", "jei", "emi", "rei", "almostunified");
 
     RecipeIndex(ClientLevel level) {
         access = level.registryAccess();
-        for (var holder : level.getRecipeManager().getRecipes()) byId.put(holder.id(), holder);
+        for (var holder : level.getRecipeManager().getRecipes()) {
+            byId.put(holder.id(), holder);
+            paths.computeIfAbsent(holder.id().getPath(), ignored -> new HashMap<>())
+                .put(holder.id().getNamespace(), holder);
+        }
+        pending = byId.values().iterator();
     }
 
     void beginCategory() {
@@ -38,21 +46,64 @@ final class RecipeIndex implements Source {
         return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     }
 
-    // Only query mod result stacks if an EMI card actually needs the secondary index.
-    private void indexResults() {
-        for (var holder : byId.values()) {
+    int size() {
+        return byId.size();
+    }
+
+    boolean indexUntil(long deadline) {
+        while (pending.hasNext()) {
+            var holder = pending.next();
             try {
                 var recipe = holder.value();
-                var result = recipe.getResultItem(access);
-                if (result.isEmpty()) continue;
-                var type = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());
-                if (type != null) candidates.computeIfAbsent(new Key(type.toString(), itemId(result)),
-                    ignored -> new ArrayList<>()).add(holder);
+                var key = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());
+                if (key != null) index(holder, key.toString());
             } catch (Exception | LinkageError ignored) {
-                // Dynamic recipes remain available through their exact ID.
+                // Dynamic recipes remain available through their ID.
+            }
+            if (System.nanoTime() >= deadline) return false;
+        }
+        return true;
+    }
+
+    private void index(RecipeHolder<?> holder, String type) {
+        RecipeSignature signature = null;
+        if (!type.startsWith("minecraft:")) {
+            var raw = Dump.encode(holder).json();
+            if (raw != null && raw.isJsonObject()) {
+                var json = raw.getAsJsonObject();
+                signature = RecipeSignature.json(type, json, access);
             }
         }
-        indexed = true;
+        if (signature == null) signature = RecipeSignature.vanilla(type, holder.value(), access);
+        if (signature == null) return;
+        signatures.computeIfAbsent(signature, ignored -> new ArrayList<>()).add(holder);
+        for (var part : signature.parts().keySet()) {
+            if (!part.role().equals("output") || part.choices().size() != 1) continue;
+            var value = part.choices().iterator().next();
+            if (value.raw_type() == null) candidates.computeIfAbsent(new Key(type, value.id()),
+                ignored -> new ArrayList<>()).add(holder);
+        }
+    }
+
+    static Set<ResourceLocation> unwrap(ResourceLocation id) {
+        var ids = new LinkedHashSet<ResourceLocation>();
+        if (id == null || groupedPath(id.getPath()) != null) return ids;
+        String path = id.getPath();
+        if (!BRIDGES.contains(id.getNamespace()) && !path.startsWith("/")) return ids;
+        if (path.startsWith("/")) path = path.substring(1);
+        String[] parts = path.split("/", 3);
+        if (!path.isEmpty()) ids.add(id.withPath(path));
+        if (parts.length >= 2) {
+            String tail = path.substring(parts[0].length() + 1);
+            if (!tail.isEmpty()) {
+                ids.add(id.withPath(tail));
+                ids.add(ResourceLocation.tryBuild(parts[0], tail));
+            }
+        }
+        if (parts.length == 3 && !parts[2].isEmpty()) ids.add(ResourceLocation.tryBuild(parts[1], parts[2]));
+        ids.remove(null);
+        ids.remove(id);
+        return ids;
     }
 
     // EMI appends a preview index, sometimes preceded by "source/".
@@ -91,45 +142,112 @@ final class RecipeIndex implements Source {
 
     List<Match> resolve(String category, Card card, boolean emi) {
         var direct = direct(card);
-        if (direct != null) {
-            if (emi && !used.add(direct.id())) return List.of();
-            return List.of(new Match(direct, card.slots()));
-        }
+        if (direct != null) return emit(direct, card, emi);
         var fallback = List.of(new Match(null, card.slots()));
-        if (!emi || isTable(category)) return fallback;
-        var inputs = new ArrayList<Slot>();
-        Slot output = null;
-        for (var slot : card.slots()) {
-            if (slot.role().equals("catalyst")) continue;
-            if (!slot.kind().equals("item") && !slot.kind().equals("item_tag")) return fallback;
-            if (slot.role().equals("input")) inputs.add(slot);
-            else if (output == null) output = slot;
-            else return fallback;
+        if (isTable(category)) return fallback;
+        var wrapped = unwrap(card.id()).stream()
+            .map(id -> paths.getOrDefault(id.getPath(), Map.of()).get(id.getNamespace()))
+            .filter(Objects::nonNull).distinct().toList();
+        if (wrapped.size() == 1) return emit(wrapped.getFirst(), card, emi);
+        if (wrapped.size() > 1) return fallback;
+        var inputs = card.slots().stream().filter(s -> s.role().equals("input")).toList();
+        var outputs = card.slots().stream().filter(s -> s.role().equals("output")).toList();
+        if (inputs.isEmpty() || outputs.isEmpty()) return fallback;
+        boolean items = outputs.size() == 1 && card.slots().stream()
+            .allMatch(s -> s.role().equals("catalyst") || s.kind().startsWith("item"));
+        if (card.id() != null && groupedPath(card.id().getPath()) != null) {
+            var grouped = items ? groupedHolder(category, card, outputs.getFirst()) : null;
+            return grouped == null ? fallback : emit(grouped, card, emi);
         }
-        if (inputs.isEmpty() || output == null) return fallback;
-        var grouped = groupedHolder(category, card, output);
-        if (grouped != null) {
-            if (!used.add(grouped.id())) return List.of();
-            return List.of(new Match(grouped, card.slots()));
+        var signature = RecipeSignature.from(category, card.slots());
+        if (signature == null) return fallback;
+        var exact = signatures.getOrDefault(signature, List.of()).stream()
+            .filter(h -> fitsGrid(h, card, inputs, outputs)).toList();
+        if (exact.size() == 1) return emit(exact.getFirst(), card, emi);
+        if (!exact.isEmpty()) return fallback;
+        var split = splitVariants(category, card);
+        if (!split.isEmpty()) return split.stream().filter(m -> !emi || used.add(m.holder().id())).toList();
+        if (!emi || !items) return fallback;
+        return group(category, card, inputs, outputs.getFirst(), fallback);
+    }
+
+    // A single varying slot can be expanded without assuming a relation between independent tags.
+    private List<Match> splitVariants(String category, Card card) {
+        int varying = -1;
+        for (int i = 0; i < card.slots().size(); i++) {
+            var slot = card.slots().get(i);
+            if (slot.role().equals("catalyst") || slot.variants().size() < 2) continue;
+            if (varying >= 0) return List.of();
+            varying = i;
         }
-        if (!indexed) indexResults();
+        if (varying < 0) return List.of();
+        var slot = card.slots().get(varying);
         var matches = new ArrayList<Match>();
-        boolean found = false;
+        for (var choice : slot.variants()) {
+            var slots = new ArrayList<>(card.slots());
+            slots.set(varying, Slot.create(slot.x(), slot.y(), slot.width(), slot.height(), slot.role(),
+                List.of(choice), null, choice.count(), slot.chance()));
+            var holders = signatures.getOrDefault(RecipeSignature.from(category, slots), List.of());
+            if (holders.size() != 1 || holders.getFirst().value() instanceof ShapedRecipe) return List.of();
+            var holder = holders.getFirst();
+            if (card.id() != null && !BRIDGES.contains(card.id().getNamespace())
+                && !card.id().getNamespace().equals(holder.id().getNamespace())) return List.of();
+            matches.add(new Match(holder, slots));
+        }
+        return matches;
+    }
+
+    private List<Match> emit(RecipeHolder<?> holder, Card card, boolean emi) {
+        if (emi && !used.add(holder.id())) return List.of();
+        return List.of(new Match(holder, card.slots()));
+    }
+
+    private boolean fitsGrid(RecipeHolder<?> holder, Card card, List<Slot> inputs, List<Slot> outputs) {
+        if (!(holder.value() instanceof ShapedRecipe)) return true;
+        try {
+            return outputs.size() == 1 && specialize(card, inputs, outputs.getFirst(), holder.value()) != null;
+        } catch (Exception | LinkageError ignored) {
+            return false;
+        }
+    }
+
+    private List<Match> group(String category, Card card, List<Slot> inputs, Slot output, List<Match> fallback) {
+        if (card.slots().stream().noneMatch(s -> !s.role().equals("catalyst") && s.variants().size() > 1))
+            return fallback;
+        var matches = new ArrayList<Match>();
         for (String id : output.variants().stream().map(Variant::id).distinct().toList()) {
             for (var holder : candidates.getOrDefault(new Key(category, id), List.of())) {
-                if (card.id() != null && !card.id().getNamespace().equals("emi")
+                if (card.id() != null && !BRIDGES.contains(card.id().getNamespace())
                     && !card.id().getNamespace().equals(holder.id().getNamespace())) continue;
                 try {
                     var slots = specialize(card, inputs, output, holder.value());
                     if (slots == null) continue;
-                    found = true;
-                    if (used.add(holder.id())) matches.add(new Match(holder, slots));
+                    var signature = RecipeSignature.from(category, slots);
+                    if (signature != null && signatures.getOrDefault(signature, List.of()).contains(holder))
+                        matches.add(new Match(holder, slots));
                 } catch (Exception | LinkageError ignored) {
-                    // Unsupported custom ingredient. Do not assign a speculative ID.
+                    // Unsupported custom ingredient.
                 }
             }
         }
-        return found ? matches : fallback;
+        if (!covers(card.slots(), matches.stream().map(Match::slots).toList())) return fallback;
+        return matches.stream().filter(m -> used.add(m.holder().id())).toList();
+    }
+
+    static boolean covers(List<Slot> shown, List<List<Slot>> matches) {
+        if (matches.size() < 2) return false;
+        boolean distinct = false;
+        for (int i = 0; i < shown.size(); i++) {
+            if (shown.get(i).role().equals("catalyst")) continue;
+            var union = new HashSet<Variant>();
+            boolean disjoint = true;
+            for (var slots : matches) {
+                for (var v : slots.get(i).variants()) if (!union.add(v)) disjoint = false;
+            }
+            if (!union.equals(Set.copyOf(shown.get(i).variants()))) return false;
+            distinct |= disjoint;
+        }
+        return distinct;
     }
 
     private List<Slot> specialize(Card card, List<Slot> inputs, Slot output, Recipe<?> recipe) {
