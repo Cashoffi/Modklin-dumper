@@ -38,6 +38,17 @@ public final class JeiSource implements IModPlugin, Source {
         return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     }
 
+    private static <T> Variant custom(IJeiRuntime api, ITypedIngredient<T> typed) {
+        var value = typed.getIngredient();
+        String type = value.getClass().getName();
+        try {
+            var helper = api.getIngredientManager().getIngredientHelper(typed.getType());
+            return new Variant(helper.getResourceLocation(value).toString(), helper.getAmount(value), null, null, type);
+        } catch (Exception | LinkageError ignored) {
+            return new Variant(type, 1, null, null, type);
+        }
+    }
+
     // IDrawable has no public stack accessor. Only inspect JEI's standard ingredient icon.
     private static String icon(IRecipeCategory<?> category) {
         try {
@@ -86,31 +97,22 @@ public final class JeiSource implements IModPlugin, Source {
             for (var view : views) {
                 if (!(view instanceof IRecipeSlotDrawable slot)) continue;
                 var rect = slot.getRect();
-                var entries = new LinkedHashSet<String>();
-                long count = 0;
-                String kind = "item";
+                var values = new ArrayList<Variant>();
                 for (var typed : view.getAllIngredients().toList()) {
                     if (typed == null) continue;
-                    if (typed.getIngredient() instanceof ItemStack stack && !stack.isEmpty()) {
-                        if (entries.isEmpty()) count = stack.getCount();
-                        entries.add(item(stack));
-                    } else if (typed.getIngredient() instanceof FluidStack fluid && !fluid.isEmpty()) {
-                        if (entries.isEmpty()) count = fluid.getAmount();
-                        kind = "fluid";
-                        entries.add(BuiltInRegistries.FLUID.getKey(fluid.getFluid()).toString());
-                    }
+                    if (typed.getIngredient() instanceof ItemStack stack) {
+                        if (!stack.isEmpty()) values.add(Variant.item(stack));
+                    } else if (typed.getIngredient() instanceof FluidStack fluid) {
+                        if (!fluid.isEmpty()) values.add(Variant.of(BuiltInRegistries.FLUID.getKey(fluid.getFluid()),
+                            fluid.getAmount(), fluid.getComponentsPatch(), "fluid"));
+                    } else values.add(custom(api, typed));
                 }
-                if (entries.isEmpty()) continue;
+                if (values.isEmpty()) continue;
                 Optional<? extends net.minecraft.tags.TagKey<?>> tag;
                 try {
                     tag = view.getTagKey();
                 } catch (NoSuchMethodError olderJei) {
                     tag = Optional.empty();
-                }
-                if (tag.isPresent()) {
-                    entries.clear();
-                    entries.add("#" + tag.get().location());
-                    if (kind.equals("item")) kind = "tag";
                 }
                 String role = switch (view.getRole()) {
                     case OUTPUT -> "output";
@@ -118,10 +120,11 @@ public final class JeiSource implements IModPlugin, Source {
                     default -> "input";
                 };
                 var offset = offsets.getOrDefault(slot, new ScreenPosition(0, 0));
-                slots.add(new Slot(rect.getX() + offset.x(), rect.getY() + offset.y(), rect.getWidth(), rect.getHeight(),
-                    role, kind, List.copyOf(entries), count, 1));
+                slots.add(Slot.create(rect.getX() + offset.x(), rect.getY() + offset.y(), rect.getWidth(), rect.getHeight(),
+                    role, values, tag.map(k -> "#" + k.location()).orElse(null), values.getFirst().count(), 1));
             }
-            return new Card(Objects.toString(category.getRegistryName(recipe), null),
+            return new Card(category.getRegistryName(recipe),
+                recipe instanceof net.minecraft.world.item.crafting.RecipeHolder<?> h ? h.id() : null,
                 category.getWidth(), category.getHeight(), slots, g -> {
                     for (var view : views) {
                         if (view instanceof IRecipeSlotDrawable slot) {

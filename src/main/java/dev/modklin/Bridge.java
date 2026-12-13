@@ -50,10 +50,11 @@ public final class Bridge {
         if (source.equals("auto")) source = mods.isLoaded("emi") ? "emi" : "jei";
         if (!mods.isLoaded(source)) return fail("Источник недоступен. Установите EMI или JEI.");
         try {
+            var recipes = new RecipeIndex(Minecraft.getInstance().level);
             var categories = source.equals("emi") ? EmiSource.categories() : JeiSource.categories();
             if (filter != null) categories.removeIf(c -> !filter.equals(c.id()));
             if (categories.isEmpty()) return fail("Нет категорий для выгрузки " + (filter == null ? "" : filter));
-            running = new Dump(source, categories, filter == null);
+            running = new Dump(source, categories, recipes, filter == null);
             chat("Источник " + source + ", категорий " + categories.size());
             return 1;
         } catch (Exception | LinkageError e) {

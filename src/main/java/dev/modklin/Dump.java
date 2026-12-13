@@ -10,6 +10,9 @@ import java.util.*;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Registry;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.resources.RegistryOps;
+import com.mojang.serialization.JsonOps;
 import net.minecraft.core.registries.Registries;
 import net.neoforged.fml.ModList;
 
@@ -17,7 +20,14 @@ final class Dump implements Source, Bridge.Job {
     private static final Gson JSON = new GsonBuilder().serializeNulls().disableHtmlEscaping().create();
     private record CategoryRow(String id, String title, int width, int height, String icon_item,
                                List<String> workstations, String background_png) {}
-    private record RecipeRow(String id, String category_id, int width, int height, List<Slot> slots) {}
+    private record RecipeRow(String id, String category_id, int width, int height, List<Slot> slots,
+                             String source, JsonElement raw_json, String raw_json_error) {}
+
+    private final RecipeIndex recipes;
+    private final boolean emi;
+    private record Pending(int index, Card card) {}
+    private final Queue<Pending> pending = new ArrayDeque<>();
+    private int managed, synthetic, dataMaps, encoded;
 
     private final Minecraft mc = Minecraft.getInstance();
     private final Object level = mc.level;
@@ -39,13 +49,18 @@ final class Dump implements Source, Bridge.Job {
     private boolean triedBackground;
     private long nextProgress;
 
-    Dump(String viewer, List<Category> categories, boolean full) throws IOException {
+    Dump(String viewer, List<Category> categories, RecipeIndex recipes, boolean full) throws IOException {
         this.categories = categories;
+        this.recipes = recipes;
+        emi = viewer.equals("emi");
         Files.createDirectories(output.getParent());
         stage = Files.createTempDirectory(output.getParent(), "pending-");
         icons = new Icons(stage, full ? Icons.Mode.FILL_MISSING : Icons.Mode.COPY_ONLY);
         Files.createDirectory(stage.resolve("backgrounds"));
-        write("meta", Map.of("schema_version", 1, "minecraft_version", SharedConstants.getCurrentVersion().getName(),
+        write("meta", Map.of("schema_version", 2,
+            "mods", ModList.get().getMods().stream()
+                .sorted(Comparator.comparing(mod -> mod.getModId()))
+                .map(mod -> Map.of("id", mod.getModId(), "version", mod.getVersion().toString())).toList(), "minecraft_version", SharedConstants.getCurrentVersion().getName(),
             "loader", "neoforge", "loader_version", ModList.get().getModContainerById("neoforge")
                 .orElseThrow().getModInfo().getVersion().toString(),
             "viewer", viewer, "timestamp", Instant.now().toString(),
@@ -88,6 +103,7 @@ final class Dump implements Source, Bridge.Job {
             var category = categories.get(index);
             if (layout == null) {
                 cursor = 0;
+                recipes.beginCategory();
                 background = null;
                 triedBackground = false;
                 try {
@@ -107,9 +123,17 @@ final class Dump implements Source, Bridge.Job {
                 } catch (Exception | LinkageError e) {
                     error("recipe", e);
                 }
-                if (card != null) export(category.id(), card);
+                if (card != null) {
+                    if (emi && !RecipeIndex.isTable(category.id()) && recipes.direct(card) == null)
+                        pending.add(new Pending(cursor, card));
+                    else export(category.id(), card);
+                }
                 cursor++;
-                total += card == null ? 0 : 1;
+            } else if (!pending.isEmpty()) {
+                var deferred = pending.remove();
+                cursor = deferred.index();
+                export(category.id(), deferred.card());
+                cursor = layout.recipes().size();
             } else {
                 rows.add(new CategoryRow(category.id(), layout.title(), width, height, layout.icon(),
                     layout.stations(), background));
@@ -129,14 +153,44 @@ final class Dump implements Source, Bridge.Job {
         write("categories", rows);
         write("errors", errors);
         publish();
+        Bridge.chat("recipe_manager " + managed + ", synthetic_emi " + synthetic + ", datamap " + dataMaps
+            + ", raw_json " + encoded + "/" + managed);
         Bridge.chat("Категорий " + rows.size() + ", фонов " + images + ", рецептов " + total
             + ", тегов " + tagCount + ", ошибок " + errors.size() + ". " + icons.summary() + ". " + output);
         return true;
     }
 
     private void export(String id, Card card) throws IOException {
-        String key = card.id() == null ? id + "@" + cursor : card.id();
-        JSON.toJson(new RecipeRow(key, id, card.width(), card.height(), card.slots()), RecipeRow.class, writer);
+        var matches = recipes.resolve(id, card, emi);
+        for (var match : matches) {
+            var holder = match.holder();
+            String key = Objects.toString(card.id(), id + "@" + cursor);
+            String source;
+            JsonElement raw = null;
+            String failure = null;
+            if (holder != null) {
+                managed++;
+                key = holder.id().toString();
+                source = "recipe_manager";
+                try {
+                    var ops = RegistryOps.create(JsonOps.INSTANCE, mc.level.registryAccess());
+                    raw = Recipe.CODEC.encodeStart(ops, holder.value()).getOrThrow();
+                    encoded++;
+                } catch (Exception | LinkageError e) {
+                    failure = e.toString();
+                }
+            } else if (RecipeIndex.isTable(id)) {
+                dataMaps++;
+                source = "datamap";
+            } else {
+                synthetic++;
+                source = "synthetic_emi";
+            }
+            JSON.toJson(new RecipeRow(key, id, card.width(), card.height(), match.slots(), source, raw, failure),
+                RecipeRow.class, writer);
+            total++;
+        }
+        if (matches.isEmpty()) return;
         if (triedBackground) return;
         triedBackground = true;
         width = card.width();

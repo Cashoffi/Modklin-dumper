@@ -6,6 +6,7 @@ import dev.emi.emi.api.stack.*;
 import dev.emi.emi.api.widget.*;
 import java.util.*;
 import java.util.function.Supplier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.material.Fluid;
 
@@ -47,21 +48,27 @@ final class EmiSource implements Source {
             if (ingredient.isEmpty()) continue;
             var bounds = slot.getBounds();
             var stacks = ingredient.getEmiStacks();
-            boolean fluid = stacks.getFirst().getKey() instanceof Fluid;
+            if (stacks.isEmpty()) continue;
             String role = slot.getRecipe() != null ? "output" :
                 recipe.getCatalysts().contains(ingredient) ? "catalyst" : "input";
-            String kind = fluid ? "fluid" : "item";
-            List<String> entries;
-            if (ingredient instanceof TagEmiIngredient tag && tag.key != null) {
-                entries = List.of("#" + tag.key.location());
-                if (!fluid) kind = "tag";
-            } else {
-                entries = stacks.stream().map(s -> s.getId().toString()).distinct().toList();
-            }
-            slots.add(new Slot(bounds.x(), bounds.y(), bounds.width(), bounds.height(), role,
-                kind, entries, ingredient.getAmount(), ingredient.getChance()));
+            String tag = ingredient instanceof TagEmiIngredient t && t.key != null ? "#" + t.key.location() : null;
+            var values = stacks.stream().map(s -> {
+                String type = s.getKey() instanceof Item ? null : s.getKey() instanceof Fluid ? "fluid" :
+                    s.getClass().getName();
+                long amount = ingredient instanceof EmiStack || s.getAmount() == 1 ? ingredient.getAmount() : s.getAmount();
+                return Variant.of(s.getId(), amount, s.getComponentChanges(), type);
+            }).toList();
+            slots.add(Slot.create(bounds.x(), bounds.y(), bounds.width(), bounds.height(), role,
+                values, tag, ingredient.getAmount(), ingredient.getChance()));
         }
-        return new Card(Objects.toString(recipe.getId(), null), holder.width(), holder.height(), slots, g -> {
+        ResourceLocation backing = null;
+        try {
+            var real = recipe.getBackingRecipe();
+            if (real != null) backing = real.id();
+        } catch (Exception | LinkageError ignored) {
+            // Some plugins cannot supply a backing holder. Still try the viewer ID and slots.
+        }
+        return new Card(recipe.getId(), backing, holder.width(), holder.height(), slots, g -> {
             for (var widget : holder.widgets()) {
                 if (widget instanceof SlotWidget slot) slot.drawBackground(g, -1000, -1000, 0);
                 else widget.render(g, -1000, -1000, 0);
