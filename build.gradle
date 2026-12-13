@@ -23,3 +23,13 @@ dependencies {
     compileOnly('dev.emi:emi-neoforge:1.1.24+1.21.1') { transitive = false }
     compileOnly('mezz.jei:jei-1.21.1-neoforge:19.76.1.484') { transitive = false }
 }
+
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+
+tasks.register('contractCheck', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'dev.modklin.ContractCheck'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    enableAssertions = true
+}
+check.dependsOn contractCheck
