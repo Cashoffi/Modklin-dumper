@@ -12,6 +12,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.Registry;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceProvider;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.registries.Registries;
 import net.neoforged.fml.ModList;
@@ -27,7 +29,7 @@ final class Dump implements Source, Bridge.Job {
     private final boolean emi;
     private record Pending(int index, Card card) {}
     private final Queue<Pending> pending = new ArrayDeque<>();
-    private int managed, synthetic, dataMaps, encoded;
+    private int managed, synthetic, dataMaps, encoded, recovered;
 
     private final Minecraft mc = Minecraft.getInstance();
     private final Object level = mc.level;
@@ -154,7 +156,7 @@ final class Dump implements Source, Bridge.Job {
         write("errors", errors);
         publish();
         Bridge.chat("recipe_manager " + managed + ", synthetic_emi " + synthetic + ", datamap " + dataMaps
-            + ", raw_json " + encoded + "/" + managed);
+            + ", raw_json " + encoded + "/" + managed + ", из ресурсов " + recovered);
         Bridge.chat("Категорий " + rows.size() + ", фонов " + images + ", рецептов " + total
             + ", тегов " + tagCount + ", ошибок " + errors.size() + ". " + icons.summary() + ". " + output);
         return true;
@@ -178,6 +180,17 @@ final class Dump implements Source, Bridge.Job {
                     encoded++;
                 } catch (Exception | LinkageError e) {
                     failure = e.toString();
+                    try {
+                        var server = mc.getSingleplayerServer();
+                        if (server != null) {
+                            raw = readRecipe(server.getResourceManager(), holder.id());
+                            recovered++;
+                            encoded++;
+                            failure = null;
+                        }
+                    } catch (Exception | LinkageError fallback) {
+                        failure += " | ResourceManager: " + fallback;
+                    }
                 }
             } else if (RecipeIndex.isTable(id)) {
                 dataMaps++;
@@ -206,6 +219,23 @@ final class Dump implements Source, Bridge.Job {
         }
     }
 
+    static JsonObject readRecipe(ResourceProvider resources, ResourceLocation id) throws IOException {
+        IOException failure = new IOException("No valid recipe resource for " + id);
+        for (String folder : List.of("recipe/", "recipes/")) {
+            var file = id.withPath(folder + id.getPath() + ".json");
+            var resource = resources.getResource(file);
+            if (resource.isEmpty()) continue;
+            try (var reader = resource.get().openAsReader()) {
+                var json = JsonParser.parseReader(reader);
+                if (json.isJsonObject() && json.getAsJsonObject().has("type")) return json.getAsJsonObject();
+                failure = new IOException("Missing recipe type in " + file);
+            } catch (IOException | RuntimeException e) {
+                failure = new IOException(file + ": " + e, e);
+            }
+        }
+        throw failure;
+    }
+
     private void publish() throws IOException {
         Path previous = output.resolveSibling("previous-" + UUID.randomUUID());
         boolean exists = Files.exists(output);
@@ -227,7 +257,31 @@ final class Dump implements Source, Bridge.Job {
             }
             throw e;
         }
-        if (exists) Bridge.chat("Предыдущий дамп сохранён в " + previous);
+        if (exists) {
+            try {
+                deletePrevious(previous);
+            } catch (IOException | SecurityException e) {
+                Bridge.chat("Дамп сохранён, не удалось удалить " + previous + " — " + e);
+            }
+        }
+    }
+
+    // Only the directory moved aside by this publication. Never follow links or scan siblings.
+    static void deletePrevious(Path previous) throws IOException {
+        Files.walkFileTree(previous, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                Files.delete(file);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException error) throws IOException {
+                if (error != null) throw error;
+                Files.delete(dir);
+                return FileVisitResult.CONTINUE;
+            }
+        });
     }
 
     private void overwrite() throws IOException {
