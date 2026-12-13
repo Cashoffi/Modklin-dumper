@@ -1,6 +1,12 @@
 package dev.modklin;
 
+import java.io.*;
+import java.nio.file.*;
 import java.util.List;
+import java.util.Map;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceProvider;
 
 public final class ContractCheck implements Source {
     private static Variant item(String id) {
@@ -11,7 +17,52 @@ public final class ContractCheck implements Source {
         return Slot.create(0, 0, 18, 18, "input", List.of(variants), tag, variants[0].count(), 1);
     }
 
-    public static void main(String[] args) {
+    private static Resource resource(String text) {
+        return new Resource(null, () -> new ByteArrayInputStream(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    private static void resources() throws IOException {
+        var id = ResourceLocation.parse("test:folder/upgrade");
+        var first = id.withPath("recipe/folder/upgrade.json");
+        var second = id.withPath("recipes/folder/upgrade.json");
+        var valid = resource("{\"type\":\"test:upgrade\"}");
+        var both = ResourceProvider.fromMap(Map.of(first, valid, second, resource("{}")));
+        assert Dump.readRecipe(both, id).get("type").getAsString().equals("test:upgrade");
+        var legacy = ResourceProvider.fromMap(Map.of(first, resource("["), second, valid));
+        assert Dump.readRecipe(legacy, id).has("type");
+        try {
+            Dump.readRecipe(ResourceProvider.EMPTY, id);
+            throw new AssertionError("Missing resource accepted");
+        } catch (IOException expected) {
+            assert expected.getMessage().contains(id.toString());
+        }
+    }
+
+    private static void cleanup() throws IOException {
+        var root = Files.createTempDirectory(Path.of("."), "contract-");
+        var current = Files.writeString(root.resolve("icon.png"), "current");
+        var old = root.resolve("previous-test");
+        Files.createDirectories(old.resolve("icons"));
+        var icon = old.resolve("icons/icon.png");
+        try {
+            Files.createLink(icon, current);
+        } catch (UnsupportedOperationException | IOException unsupported) {
+            Files.copy(current, icon);
+        }
+        Dump.deletePrevious(old);
+        assert Files.notExists(old) && Files.readString(current).equals("current");
+        Files.delete(current);
+        Files.delete(root);
+    }
+
+    public static void main(String[] args) throws IOException {
+        resources();
+        cleanup();
+        for (String suffix : List.of("", "/source/0", "/17")) {
+            String path = "/backpack_tier_upgrade_grouped/diamond_backpack" + suffix;
+            assert "diamond_backpack".equals(RecipeIndex.groupedPath(path));
+        }
+        assert RecipeIndex.groupedPath("/other/diamond_backpack") == null;
         var a = item("test:a");
         var b = item("test:b");
         var group = slot("#test:both", a, b);
