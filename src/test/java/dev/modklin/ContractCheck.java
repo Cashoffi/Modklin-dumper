@@ -91,7 +91,21 @@ public final class ContractCheck implements Source {
         assert !signature.equals(RecipeSignature.json(type, json, null));
     }
 
+    private static void lootTables() {
+        var ids = List.of("z:blocks/ore", "a:gameplay/fishing/junk", "a:entities/mob",
+            "a:chests/city", "a:archaeology/desert", "a:blocks", "a:custom/chests/item");
+        assert RegistryDump.loot(ids.stream().map(ResourceLocation::parse).toList()).equals(List.of(
+            new RegistryDump.Loot("a:archaeology/desert", "archaeology"),
+            new RegistryDump.Loot("a:blocks", "other"),
+            new RegistryDump.Loot("a:chests/city", "chest"),
+            new RegistryDump.Loot("a:custom/chests/item", "other"),
+            new RegistryDump.Loot("a:entities/mob", "entity"),
+            new RegistryDump.Loot("a:gameplay/fishing/junk", "gameplay"),
+            new RegistryDump.Loot("z:blocks/ore", "block")));
+    }
+
     public static void main(String[] args) throws IOException {
+        lootTables();
         resolver();
         resources();
         cleanup();

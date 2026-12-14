@@ -64,6 +64,26 @@ type Meta = {
   timestamp: string // момент начала, UTC ISO 8601, суффикс Z
 }
 
+// registries.json
+type Named = { id: ID, name: string }
+type Registries = {
+  source: "integrated_server" | "client_only"
+  entities: Array<Named & { category: string }>
+  entity_tags: Record<ID, ID[]>
+  biomes: Named[]
+  biome_tags: Record<ID, ID[]>
+  dimensions: ID[]
+  structures: ID[]
+  placed_features: ID[]
+  loot_tables: Array<{
+    id: ID
+    kind: "block" | "entity" | "chest" | "gameplay" | "archaeology" | "other"
+  }>
+  advancements: Array<{ id: ID, title: string }>
+  mob_effects: Named[]
+  enchantments: Named[]
+}
+
 // categories.json
 type Categories = Array<{
   id: ID
@@ -119,9 +139,17 @@ type Errors = Array<{
 }>
 ```
 
+### Реестры
+
+`registries.json` дополняет схему v2. В старых снимках файл может отсутствовать. Массивы, ключи карт и значения тегов отсортированы по полному ID. Ключи тегов записаны без `#`. Названия используют язык клиента. Если у биома нет перевода или у достижения нет блока `display`, вместо названия записывается ID.
+
+В одиночной игре (`integrated_server`) список измерений и серверные данные берутся с локального сервера. При подключении к удалённому серверу (`client_only`) измерения известны из клиентского соединения, а `structures`, `placed_features`, `loot_tables` и `advancements` всегда равны `[]`.
+
+Достижения с путём `recipes/…` пропускаются. Для лут-таблиц префиксы `blocks/`, `entities/`, `chests/`, `gameplay/` и `archaeology/` задают соответственно `block`, `entity`, `chest`, `gameplay` и `archaeology`. Остальные пути получают `other`.
+
 ### Происхождение рецептов
 
-`mods` содержит все записи клиентского `ModList.get().getMods()`, включая Minecraft и загрузчик. Версии сохраняются строками. Список отражает окружение клиента. Файл `registries.json` в снимок не входит.
+`mods` содержит все записи клиентского `ModList.get().getMods()`, включая Minecraft и загрузчик. Версии сохраняются строками. Список отражает окружение клиента.
 
 Перед обходом просмотрщика мод индексирует рецепты текущего клиентского мира. Выгрузка ограничена карточками выбранных категорий. Для изменения и удаления по ID используйте только записи `source = "recipe_manager"`.
 

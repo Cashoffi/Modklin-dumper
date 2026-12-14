@@ -48,6 +48,7 @@ final class Dump implements Source, Bridge.Job {
     private final List<Map<String,Object>> errors = new ArrayList<>();
     private final JsonWriter writer;
     private final int tagCount;
+    private final String registrySummary;
     private int index, cursor, total, images, width, height;
     private Layout layout;
     private String background;
@@ -72,20 +73,23 @@ final class Dump implements Source, Bridge.Job {
             "icons", Map.of("items", "icons/items/<namespace>/<path>.png",
                 "fluids", "icons/fluids/<namespace>/<path>.png", "size", 64)));
         var access = Objects.requireNonNull(mc.level).registryAccess();
-        var items = tags(access.registryOrThrow(Registries.ITEM));
-        var fluids = tags(access.registryOrThrow(Registries.FLUID));
+        var items = tags(access.registryOrThrow(Registries.ITEM), "#");
+        var fluids = tags(access.registryOrThrow(Registries.FLUID), "#");
         tagCount = items.size() + fluids.size();
         var combined = new TreeMap<>(items);
         fluids.forEach(combined::putIfAbsent);
         write("tags", combined);
         write("fluid_tags", fluids);
+        var registries = RegistryDump.collect(mc, access);
+        write("registries", registries);
+        registrySummary = registries.summary();
         writer = new JsonWriter(Files.newBufferedWriter(stage.resolve("recipes.json")));
         writer.beginArray();
     }
 
-    private static <T> Map<String,List<String>> tags(Registry<T> registry) {
+    static <T> Map<String,List<String>> tags(Registry<T> registry, String prefix) {
         var result = new TreeMap<String,List<String>>();
-        registry.getTags().forEach(pair -> result.put("#" + pair.getFirst().location(),
+        registry.getTags().forEach(pair -> result.put(prefix + pair.getFirst().location(),
             pair.getSecond().stream().map(h -> registry.getKey(h.value()).toString()).sorted().toList()));
         return result;
     }
@@ -163,6 +167,7 @@ final class Dump implements Source, Bridge.Job {
             + ", recipe_manager " + managed + ", synthetic_emi " + synthetic + ", datamap " + dataMaps
             + ", raw_json " + encoded + "/" + managed + ", из ресурсов " + recovered;
         Bridge.chat(coverage);
+        Bridge.chat(registrySummary);
         var log = com.mojang.logging.LogUtils.getLogger();
         log.info("Modklin {}", coverage);
         log.info("Modklin synthetic_emi top 10 {}", remaining.entrySet().stream()
