@@ -2,9 +2,12 @@ package dev.modklin;
 
 import java.io.*;
 import java.nio.file.*;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceProvider;
 
@@ -35,6 +38,73 @@ public final class ContractCheck implements Source {
             throw new AssertionError("Missing resource accepted");
         } catch (IOException expected) {
             assert expected.getMessage().contains(id.toString());
+        }
+    }
+
+    private static Resource theme(String pack, String text) {
+        return new Resource(null, () -> resource(text).open()) {
+            public String sourcePackId() { return pack; }
+        };
+    }
+
+    private static void quests() throws IOException {
+        var root = Files.createTempDirectory(Path.of("."), "contract-");
+        try {
+            var quests = root.resolve("quests");
+            Files.createDirectories(quests.resolve("chapters"));
+            Files.writeString(quests.resolve("chapters/a.snbt"),
+                "{image:\"demo:textures/x.png\", other:\"demo:textures/missing.png\"}");
+            var png = resource("bytes");
+            var files = Map.of(
+                ResourceLocation.parse("ftbquests:textures/shapes/custom/outline.png"), png,
+                ResourceLocation.parse("ftbquests:textures/gui/a.png"), png,
+                ResourceLocation.parse("ftbquests:textures/tasks/a.png"), png,
+                ResourceLocation.parse("ftblibrary:textures/icons/sub/a.png"), png,
+                ResourceLocation.parse("demo:textures/x.png"), png,
+                ResourceLocation.parse("demo:textures/bg.png"), png,
+                ResourceLocation.parse("demo:textures/../unsafe.png"), png,
+                ResourceLocation.parse("demo:textures/broken.png"), new Resource(null, () -> { throw new IOException("test"); }));
+            var manager = new ResourceManager() {
+                public Set<String> getNamespaces() { return Set.of(); }
+                public Stream<PackResources> listPacks() { return Stream.empty(); }
+                public Optional<Resource> getResource(ResourceLocation id) { return Optional.ofNullable(files.get(id)); }
+                public List<Resource> getResourceStack(ResourceLocation id) {
+                    assert id.toString().equals("ftbquests:ftb_quests_theme.txt");
+                    return List.of(theme("base", "[*]\ncolor: red\n[chapter]\na: 1\nb: 2"),
+                        theme("pack", "color: #fff\n# skip: 1\n// skip: 2\nbg: demo:textures/bg.png\n"
+                            + "[chapter]\na: 3\nicon: demo:textures/x.png\n[*]\nextra: demo:textures/../unsafe.png demo:textures/broken.png"));
+                }
+                public Map<ResourceLocation,Resource> listResources(String dir, Predicate<ResourceLocation> filter) {
+                    var found = new HashMap<ResourceLocation,Resource>();
+                    files.forEach((id, file) -> {
+                        if (id.getPath().startsWith(dir + "/") && filter.test(id)) found.put(id, file);
+                    });
+                    return found;
+                }
+                public Map<ResourceLocation,List<Resource>> listResourceStacks(String dir, Predicate<ResourceLocation> filter) {
+                    throw new UnsupportedOperationException();
+                }
+            };
+            var summary = FtbQuestsUiDumper.export(root, quests, manager, true);
+            assert summary.contains("форм 1, текстур 6");
+            var manifest = root.resolve("ftbquests_ui.json");
+            var ui = com.google.gson.JsonParser.parseString(Files.readString(manifest)).getAsJsonObject();
+            assert ui.get("theme_sources").toString().equals("[\"base\",\"pack\"]");
+            assert ui.getAsJsonObject("theme_defaults").size() == 3;
+            assert ui.getAsJsonObject("theme_defaults").get("color").getAsString().equals("#fff");
+            var chapter = ui.getAsJsonObject("theme_sections").getAsJsonObject("chapter");
+            assert chapter.get("a").getAsInt() == 3 && chapter.get("b").getAsInt() == 2;
+            var shape = ui.getAsJsonObject("shapes").getAsJsonObject("custom");
+            assert shape.size() == 1 && Files.readString(root.resolve(shape.get("outline").getAsString())).equals("bytes");
+            assert ui.getAsJsonObject("gui_textures").size() == 3;
+            assert ui.getAsJsonObject("referenced_textures").size() == 2;
+            assert ui.getAsJsonArray("missing_textures").size() == 3;
+            assert Files.notExists(root.resolve("ftbquests_assets/referenced/demo/unsafe.png"));
+            FtbQuestsUiDumper.export(root, quests, null, false);
+            assert Files.notExists(root.resolve("ftbquests_assets"));
+            assert Files.readString(manifest).strip().equals("{\"ftb_quests_present\":false}");
+        } finally {
+            Dump.deletePrevious(root);
         }
     }
 
@@ -105,6 +175,7 @@ public final class ContractCheck implements Source {
     }
 
     public static void main(String[] args) throws IOException {
+        quests();
         lootTables();
         resolver();
         resources();

@@ -162,6 +162,8 @@ final class Dump implements Source, Bridge.Job {
         writer.endArray().close();
         write("categories", rows);
         write("errors", errors);
+        String quests = FtbQuestsUiDumper.export(stage, mc.gameDirectory.toPath().resolve("config/ftbquests/quests"),
+            mc.getResourceManager(), ModList.get().isLoaded("ftbquests"));
         publish();
         String coverage = "RecipeManager " + recipes.size() + ", уникальных ID в дампе " + matched.size()
             + ", recipe_manager " + managed + ", synthetic_emi " + synthetic + ", datamap " + dataMaps
@@ -173,7 +175,7 @@ final class Dump implements Source, Bridge.Job {
         log.info("Modklin synthetic_emi top 10 {}", remaining.entrySet().stream()
             .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(10).toList());
         Bridge.chat("Категорий " + rows.size() + ", фонов " + images + ", рецептов " + total
-            + ", тегов " + tagCount + ", ошибок " + errors.size() + ". " + icons.summary() + ". " + output);
+            + ", тегов " + tagCount + ", ошибок " + errors.size() + ". " + icons.summary() + ". " + quests + ". " + output);
         return true;
     }
 
@@ -288,7 +290,7 @@ final class Dump implements Source, Bridge.Job {
         }
     }
 
-    // Only the directory moved aside by this publication. Never follow links or scan siblings.
+    // Never follow links or scan siblings.
     static void deletePrevious(Path previous) throws IOException {
         Files.walkFileTree(previous, new SimpleFileVisitor<>() {
             @Override
@@ -307,6 +309,7 @@ final class Dump implements Source, Bridge.Job {
     }
 
     private void overwrite() throws IOException {
+        FtbQuestsUiDumper.clearAssets(output);
         Files.walkFileTree(stage, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs)
