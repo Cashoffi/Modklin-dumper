@@ -60,6 +60,7 @@ final class Bridge {
             types.add("minecraft:crafting_shaped");
             types.add("minecraft:crafting_shapeless");
         } else if ("minecraft.smelting".equals(id)) types.add("minecraft:smelting");
+        else types.add(MachineRecipes.type(id));
         return obj("id", id, "title", title, "width", width, "height", height,
                 "recipe_types", types, "icon_item", null, "workstations", new JsonArray(),
                 "slots", new JsonArray(), "background_png", null);

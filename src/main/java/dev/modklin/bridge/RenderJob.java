@@ -18,7 +18,7 @@ import java.util.function.Supplier;
 
 final class RenderJob {
     interface Category {
-        void export(JsonArray rows, Capture capture, Path dir, int index) throws Exception;
+        void export(JsonArray rows, Capture capture, Path dir, int index, MachineRecipes machines) throws Exception;
     }
 
     // Only the optional JEI plugin knows about JEI classes.
@@ -32,6 +32,7 @@ final class RenderJob {
     private final Queue<JsonObject> icons = new ArrayDeque<>();
     private final JsonArray rows = new JsonArray();
     private List<Category> tasks;
+    private MachineRecipes machines;
     private Path pending;
     private JsonObject manifest, caps;
     private int total, failed, index, backgrounds;
@@ -71,8 +72,10 @@ final class RenderJob {
             registry = snapshot.registries;
             if (categories != null) {
                 try {
+                    machines = snapshot.machines;
                     tasks = categories.get();
                 } catch (RuntimeException | LinkageError e) {
+                    machines.partial("Cannot enumerate JEI categories: " + e);
                     LOG.warn("Cannot enumerate JEI categories", e);
                 }
             }
@@ -134,9 +137,10 @@ final class RenderJob {
             if (!icons.isEmpty()) return false;
             if (tasks != null && index < tasks.size()) {
                 try {
-                    tasks.get(index).export(rows, capture, pending, index);
+                    tasks.get(index).export(rows, capture, pending, index, machines);
                     backgrounds++;
                 } catch (Exception | LinkageError e) {
+                    if (e instanceof UncheckedIOException) throw e;
                     LOG.warn("JEI category failed: " + index, e);
                 }
                 index++;

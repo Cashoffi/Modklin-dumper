@@ -21,6 +21,7 @@ import static dev.modklin.bridge.Bridge.obj;
 
 final class Snapshot {
     final JsonObject manifest;
+    final MachineRecipes machines;
     final JsonArray registries = new JsonArray(), names = new JsonArray(), tabs = new JsonArray();
     private final String language;
 
@@ -30,6 +31,7 @@ final class Snapshot {
         Loader.instance().getActiveModList().forEach(m -> mods.put(m.getModId(), m.getVersion()));
         manifest = Bridge.manifest(UUID.randomUUID().toString(), ForgeVersion.getVersion(),
                 mc.isIntegratedServerRunning(), mods);
+        machines = new MachineRecipes(manifest);
     }
 
     private void incomplete(String section, String reason) {
@@ -124,6 +126,7 @@ final class Snapshot {
             recipes.oreNames.put(ores, name);
             JsonArray entries = new JsonArray();
             for (ItemStack ore : ores) if (!ore.isEmpty()) entries.add(stack(ore));
+            machines.registerOre(name, entries);
             tags.add(Bridge.ore(name, entries));
         }
         Publisher.json(dir, "tags.json", tags);

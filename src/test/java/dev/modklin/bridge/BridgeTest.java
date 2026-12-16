@@ -173,4 +173,55 @@ public class BridgeTest {
         assertArrayEquals(new byte[]{'2'}, Files.readAllBytes(dump.resolve("manifest.json")));
         assertTrue(Files.exists(dump.resolve("tags.json")));
     }
+
+    private JsonObject position(String kind, String role, int x) {
+        return Bridge.obj("kind", kind, "role", role, "index", 0,
+                "x", x, "y", 2, "width", 18, "height", 18);
+    }
+
+    @Test public void machineRecipes() throws IOException {
+        JsonObject manifest = Bridge.manifest("test", "14", false, Collections.emptyMap());
+        MachineRecipes machines = new MachineRecipes(manifest);
+        JsonArray choices = new JsonArray(), fluid = new JsonArray(), result = new JsonArray();
+        choices.add(Bridge.stack("demo:ore", 32767, 2));
+        choices.add(Bridge.stack("other:ore", 3, 2));
+        machines.registerOre("oreCopper", choices);
+        fluid.add(Bridge.obj("id", "water", "amount", 500, "count", 500));
+        result.add(Bridge.stack("demo:dust", 4, 3));
+        Path file = temp.newFile().toPath();
+        String uid = "demo.washer";
+        MachineRecipes.Reader valid = recipe -> {
+            recipe.add(position("item", "input", 1), choices);
+            recipe.add(position("fluid", "input", 24), fluid);
+            recipe.add(position("item", "output", 72), result);
+        };
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            machines.write(out, uid, 0, recipe -> { throw new IllegalStateException("broken wrapper"); });
+            machines.write(out, uid, 1, recipe -> recipe.add(position("item", "input", 0), choices));
+            machines.write(out, uid, 2, valid);
+            machines.registerOre("oreAlias", choices);
+            machines.write(out, uid, 3, valid);
+        }
+        List<String> lines = Files.readAllLines(file);
+        assertEquals(4, lines.size());
+        assertTrue(lines.get(0).contains("broken wrapper"));
+        assertTrue(lines.get(1).contains("Missing JEI input or output"));
+        assertEquals("partial", manifest.getAsJsonObject("capabilities").getAsJsonObject("recipes")
+                .get("status").getAsString());
+        JsonObject row = new JsonParser().parse(lines.get(2)).getAsJsonObject();
+        assertEquals(uid, row.get("category_id").getAsString());
+        JsonObject raw = row.getAsJsonObject("raw_json");
+        assertEquals("jei:demo.washer", raw.get("type").getAsString());
+        assertEquals(Bridge.category(uid, "Washer", 100, 54).getAsJsonArray("recipe_types").get(0), raw.get("type"));
+        JsonObject input = raw.getAsJsonArray("ingredients").get(0).getAsJsonObject();
+        assertEquals("oreCopper", input.get("ore").getAsString());
+        assertEquals("ore_dictionary", input.get("tag_system").getAsString());
+        assertEquals(choices, input.get("entries"));
+        JsonArray slots = row.getAsJsonArray("slots");
+        assertEquals("demo:ore:*", slots.get(0).getAsJsonObject().getAsJsonArray("entries").get(0).getAsString());
+        assertEquals("fluid", slots.get(1).getAsJsonObject().get("kind").getAsString());
+        assertEquals(500, slots.get(1).getAsJsonObject().get("count").getAsInt());
+        assertEquals("demo:dust:4", slots.get(2).getAsJsonObject().getAsJsonArray("entries").get(0).getAsString());
+        assertFalse(lines.get(3).contains("ore_dictionary"));
+    }
 }
