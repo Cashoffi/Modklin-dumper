@@ -158,10 +158,34 @@ final class Bridge {
             display(out,original,slots,null);
         }
 
+        private boolean cooking() {
+            return switch (id) {
+                case "minecraft:furnace", "minecraft:smelting", "minecraft:blasting",
+                     "minecraft:smoking", "minecraft:campfire", "minecraft:campfire_cooking",
+                     "minecraft:plugins/smelting", "minecraft:plugins/blasting",
+                     "minecraft:plugins/smoking", "minecraft:plugins/campfire_cooking" -> true;
+                default -> false;
+            };
+        }
+
+        private boolean singleOutput(JsonArray slots) {
+            int outputs = 0;
+            for (JsonElement slot : slots)
+                if ("output".equals(slot.getAsJsonObject().get("role").getAsString())) outputs++;
+            return outputs == 1 && slots.size() > 1;
+        }
+
         private boolean betterTemplate(JsonArray slots) {
-            int current = row.getAsJsonArray("slots").size();
-            if (slots.size() <= current) return false;
-            if (!source.equals("jei")) return current == 0;
+            JsonArray current = row.getAsJsonArray("slots");
+            if (slots.size() == 0) return false;
+            if (cooking()) {
+                // JEI's wet sponge + bucket display has two offset result frames.
+                // Keep it only as a fallback until a normal cooking display is available.
+                if (current.size() > 0 && (singleOutput(current) || !singleOutput(slots))) return false;
+            } else if (slots.size() <= current.size() || (!source.equals("jei") && current.size() > 0)) {
+                return false;
+            }
+            if (!source.equals("jei")) return true;
             // Bridge readers may fill missing template positions from the recipe.
             // Prefer a complete layout, including empty cells, from a single display.
             for (int i = 0; i < slots.size(); i++) {

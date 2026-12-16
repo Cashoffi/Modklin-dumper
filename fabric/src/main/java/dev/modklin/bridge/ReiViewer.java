@@ -71,25 +71,25 @@ final class ReiViewer implements Job.Viewer {
                 if (!hasInput) fallback(layout,display.getInputEntries(),true,bounds);
                 if (!hasOutput) fallback(layout,display.getOutputEntries(),false,bounds);
                 if (!hasInput || !hasOutput) bridge.partial("categories",id+": estimated slot positions");
-                c.display(out,original,layout.slots());
-                if (c.draw==null) {
+                Runnable background = () -> {
+                    // Capture already maps logical pixels to the 2x framebuffer.
+                    PoseStack pose = new PoseStack();
+                    pose.translate(-bounds.x,-bounds.y,0);
+                    for (Widget widget : widgets) {
+                        if (!(widget instanceof Slot)) widget.render(pose,-100,-100,0);
+                    }
+                    // Render only the frames. REI draws large output bases separately.
+                    for (Rectangle frame : layout.backgrounds())
+                        Widgets.createSlotBase(frame).render(pose,-100,-100,0);
+                };
+                c.display(out,original,layout.slots(),background);
+                if (c.draw == background) {
                     c.row.addProperty("width",bounds.width);
                     c.row.addProperty("height",bounds.height);
-                    c.draw = () -> {
-                        // Capture already maps logical pixels to the 2x framebuffer.
-                        PoseStack pose = new PoseStack();
-                        pose.translate(-bounds.x,-bounds.y,0);
-                        for (Widget widget : widgets) {
-                            if (!(widget instanceof Slot)) widget.render(pose,-100,-100,0);
-                        }
-                        // Render only the frames. REI draws large output bases separately.
-                        for (Rectangle frame : layout.backgrounds())
-                            Widgets.createSlotBase(frame).render(pose,-100,-100,0);
-                    };
-                    backgrounds.add(c);
                 }
             } catch (RuntimeException | LinkageError e) { bridge.error(out,id+"/"+index,e); }
         }
+        if (c.draw != null) backgrounds.add(c);
     }
 
     private void fallback(ReiLayout layout,List<EntryIngredient> groups,boolean input,Rectangle bounds) {
