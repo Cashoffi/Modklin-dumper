@@ -43,7 +43,16 @@ public final class JeiViewer implements IModPlugin {
         IDrawable bg = category.getBackground();
         String id = category.getUid().toString();
         Bridge.Category c = bridge.new Category("jei",id,category.getTitle(),bg.getWidth(),bg.getHeight());
-        c.draw = () -> bg.draw(new MatrixStack(),0,0);
+        List<T> recipes = manager.getRecipes(category);
+        T first = recipes.isEmpty() ? null : recipes.get(0);
+        c.draw = () -> {
+            MatrixStack pose = new MatrixStack();
+            bg.draw(pose,0,0);
+            if (first != null) {
+                try { category.draw(first,pose,0,0); }
+                catch (RuntimeException | LinkageError e) { bridge.partial("categories",id+": "+e); }
+            }
+        };
         backgrounds.add(c);
         for (Object catalyst : manager.getRecipeCatalysts(category)) {
             if (catalyst instanceof ItemStack && !((ItemStack)catalyst).isEmpty()) {
@@ -56,7 +65,7 @@ public final class JeiViewer implements IModPlugin {
         }
         IFocus<ItemStack> focus = manager.createFocus(IFocus.Mode.INPUT,new ItemStack(Items.CRAFTING_TABLE));
         int index = 0;
-        for (T recipe : manager.getRecipes(category)) {
+        for (T recipe : recipes) {
             index++;
             try {
                 String original = recipe instanceof IRecipe ? ((IRecipe<?>)recipe).getId().toString() : null;

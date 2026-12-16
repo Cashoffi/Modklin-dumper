@@ -172,7 +172,7 @@ final class Snapshot {
             }
             if (!result.isEmpty()) raw.add("result",obj("item",item(result),"count",result.getCount()));
         }
-        raw.addProperty("type",type);
+        if (!raw.has("type")) raw.addProperty("type",type);
         bridge.manager(out,recipe.getId().toString(),raw,slots);
     }
 }

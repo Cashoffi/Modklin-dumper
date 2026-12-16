@@ -26,6 +26,10 @@ public final class ForgeBridge {
             FMLJavaModLoadingContext.get().getModEventBus().addListener(Client::setup);
     }
 
+    static <S> void registerClientCommand(CommandDispatcher<S> dispatcher) {
+        if (dispatcher.getRoot().getChild("modklin") == null) dispatcher.register(Job.command());
+    }
+
     private static final class Client {
         static void setup(FMLClientSetupEvent event) {
             event.enqueueWork(() -> {
@@ -35,7 +39,14 @@ public final class ForgeBridge {
                 Job.fluidRenderer = fluid -> Capture.fluid(Minecraft.getInstance().getTextureAtlas(AtlasTexture.LOCATION_BLOCKS)
                         .apply(fluid.getAttributes().getStillTexture()),fluid.getAttributes().getColor());
                 CommandDispatcher<Object> commands = new CommandDispatcher<>();
-                commands.register(Job.command());
+                registerClientCommand(commands);
+                // Login and server reloads replace the client dispatcher.
+                MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false,
+                        TickEvent.ClientTickEvent.class, (TickEvent.ClientTickEvent tick) -> {
+                    if (tick.phase != TickEvent.Phase.END) return;
+                    net.minecraft.client.network.play.ClientPlayNetHandler connection = Minecraft.getInstance().getConnection();
+                    if (connection != null) registerClientCommand(connection.getCommands());
+                });
                 MinecraftForge.EVENT_BUS.addListener(net.minecraftforge.eventbus.api.EventPriority.NORMAL, false, ClientChatEvent.class, (ClientChatEvent chat) -> {
                     String text = chat.getMessage().trim();
                     if (!text.equals("/modklin") && !text.startsWith("/modklin ")) return;

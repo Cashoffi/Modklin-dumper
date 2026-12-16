@@ -90,7 +90,7 @@ final class Bridge {
     void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots) throws IOException {
         String type = raw.get("type").getAsString();
         String line = JSON.toJson(obj("id",id,"source","recipe_manager","id_origin","registry",
-                "recipe_type",type,"raw_json",raw,"slots",slots));
+                "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",RecipeOutputs.read(raw,slots)));
         types.put(id,type);
         if (slots.size()>0) signatures.putIfAbsent(signature(slots),type);
         out.write(line);
@@ -118,6 +118,7 @@ final class Bridge {
                     JsonArray slots = viewerSlots.remove(row.get("id").getAsString());
                     if (slots != null) {
                         row.add("slots",slots);
+                        row.add("outputs",RecipeOutputs.read(row.getAsJsonObject("raw_json"),slots));
                         line = JSON.toJson(row);
                     }
                 }
@@ -133,16 +134,24 @@ final class Bridge {
         final JsonArray recipeTypes = new JsonArray(), stations = new JsonArray();
         final JsonObject row;
         Runnable draw;
+        boolean published;
 
         Category(String source, String id, String title, int w, int h) {
             this.source = source;
             this.id = id;
             row = obj("id",id,"title",title,"width",w,"height",h,"recipe_types",recipeTypes,
                     "workstations",stations,"icon_item",null,"slots",new JsonArray(),"background_png",null);
-            categories.add(row);
+            // Vanilla crafting is already represented by RecipeManager. Only
+            // publish this category if the viewer contributes a new recipe.
+            if (!id.equals("minecraft:crafting")) {
+                link(id);
+                categories.add(row);
+                published = true;
+            }
         }
 
         void link(String type) {
+            if (id.equals("minecraft:crafting") && !type.equals(id)) return;
             JsonPrimitive key = new JsonPrimitive(type);
             if (!recipeTypes.contains(key)) recipeTypes.add(key);
         }
@@ -175,17 +184,22 @@ final class Bridge {
             }
             if (inputs.size()==0 || outputs.size()==0) throw new IllegalArgumentException("Incomplete display");
             String key = signature(slots);
-            if (original == null && signatures.containsKey(key)) {
+            if ((original == null || id.equals("minecraft:crafting")) && signatures.containsKey(key)) {
                 link(signatures.get(key));
                 return;
+            }
+            if (!published) {
+                categories.add(row);
+                published = true;
             }
             link(id);
             String synthetic = "modklin_bridge:"+source+"/"+UUID.nameUUIDFromBytes(
                     (id+key+original).getBytes(StandardCharsets.UTF_8));
             if (!displayIds.add(synthetic)) return;
+            JsonObject raw = obj("type",id,"ingredients",inputs,"results",outputs);
             out.write(JSON.toJson(obj("id",synthetic,"source",source,"category_id",id,
                     "id_origin","synthetic","recipe_type",id,"slots",slots,
-                    "raw_json",obj("type",id,"ingredients",inputs,"results",outputs))));
+                    "raw_json",raw,"outputs",RecipeOutputs.read(raw,slots))));
             out.newLine();
         }
     }
