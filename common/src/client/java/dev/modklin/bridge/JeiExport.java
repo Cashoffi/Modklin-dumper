@@ -75,28 +75,25 @@ abstract class JeiExport implements IModPlugin {
                 }
                 var layout = manager.createRecipeLayoutDrawable(category,recipe,null);
                 var view = slots(layout);
-                if (c.row.getAsJsonArray("slots").size()==0) {
-                    c.draw = () -> {
-                        var pose = new PoseStack();
-                        if (bg != null) {
-                            bg.draw(pose,0,0);
-                            try { category.draw(recipe,view,pose,-100,-100); }
-                            catch (RuntimeException | LinkageError e) { bridge.partial("categories",id+": "+e); }
-                        } else {
-                            // New JEI categories draw frames and arrows as layout widgets.
-                            // This layout belongs only to the export. Hide its ingredients.
-                            layout.setPosition(0,0);
-                            for (var slot : view.getSlotViews()) {
-                                call(slot,"clearDisplayOverrides");
-                                call(slot,"createDisplayOverrides");
-                            }
-                            layout.drawRecipe(pose,-100,-100);
-                        }
-                    };
-                }
                 JsonArray slots = new JsonArray();
                 for (var slot : view.getSlotViews()) add(slots,slot);
-                c.display(out,original,slots);
+                c.display(out,original,slots,() -> {
+                    var pose = new PoseStack();
+                    if (bg != null) {
+                        bg.draw(pose,0,0);
+                        try { category.draw(recipe,view,pose,-100,-100); }
+                        catch (RuntimeException | LinkageError e) { bridge.partial("categories",id+": "+e); }
+                    } else {
+                        // New JEI categories draw frames and arrows as layout widgets.
+                        // This layout belongs only to the export. Hide its ingredients.
+                        layout.setPosition(0,0);
+                        for (var slot : view.getSlotViews()) {
+                            call(slot,"clearDisplayOverrides");
+                            call(slot,"createDisplayOverrides");
+                        }
+                        layout.drawRecipe(pose,-100,-100);
+                    }
+                });
             } catch (RuntimeException | LinkageError e) {
                 bridge.error(out,id+"/"+index,e);
             }

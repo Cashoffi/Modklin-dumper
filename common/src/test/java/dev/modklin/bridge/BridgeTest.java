@@ -51,6 +51,42 @@ public class BridgeTest {
         return slots;
     }
 
+    private JsonArray washing(int... xs) {
+        JsonArray layout = new JsonArray();
+        layout.add(Bridge.slot("item",true,0,xs.length == 1 ? 20 : 15,47,18,18,List.of("minecraft:gravel"),1));
+        for (int x : xs)
+            layout.add(Bridge.slot("item",false,layout.size(),x,47,18,18,List.of("demo:out"+x),1));
+        return layout;
+    }
+
+    @Test public void jeiUsesOneCompleteWashingLayout() throws IOException {
+        Path dir = temp.newFolder().toPath();
+        Path file = dir.resolve("recipes.ndjson");
+        Bridge.Category c = b.new Category("jei","create:fan_washing","Bulk Washing",178,72);
+        Runnable background = () -> {};
+        JsonArray single = washing(141), pair = washing(131,150);
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:single",obj("type","create:splashing"),single);
+            b.manager(out,"demo:pair",obj("type","create:splashing"),single);
+            c.display(out,"demo:single",single,() -> {});
+            c.display(out,"demo:pair",pair,background);
+            c.display(out,null,washing(131,141,150),() -> {});
+            c.display(out,null,washing(140),() -> {});
+        }
+        b.applyLayouts(file);
+        List<String> rows = Files.readAllLines(file);
+        assertEquals(single,parse(rows.get(0)).get("slots"));
+        assertEquals(pair,parse(rows.get(1)).get("slots"));
+        assertSame(background,c.draw);
+        Publisher.json(dir,"categories.json",b.categories);
+        JsonArray template = new JsonParser().parse(Files.readString(dir.resolve("categories.json")))
+                .getAsJsonArray().get(0).getAsJsonObject().getAsJsonArray("slots");
+        assertEquals(3,template.size());
+        assertEquals(15,template.get(0).getAsJsonObject().get("x").getAsInt());
+        assertEquals(131,template.get(1).getAsJsonObject().get("x").getAsInt());
+        assertEquals(150,template.get(2).getAsJsonObject().get("x").getAsInt());
+    }
+
     @Test public void viewerAndManager() throws IOException {
         for (String viewer : Arrays.asList("rei","jei")) {
             Path dir = temp.newFolder().toPath();

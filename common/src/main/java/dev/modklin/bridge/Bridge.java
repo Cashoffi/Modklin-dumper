@@ -155,7 +155,30 @@ final class Bridge {
         }
 
         void display(BufferedWriter out, String original, JsonArray slots) throws IOException {
-            if (row.getAsJsonArray("slots").size()==0 && slots.size()>0) {
+            display(out,original,slots,null);
+        }
+
+        private boolean betterTemplate(JsonArray slots) {
+            int current = row.getAsJsonArray("slots").size();
+            if (slots.size() <= current) return false;
+            if (!source.equals("jei")) return current == 0;
+            // Bridge readers may fill missing template positions from the recipe.
+            // Prefer a complete layout, including empty cells, from a single display.
+            for (int i = 0; i < slots.size(); i++) {
+                JsonObject a = slots.get(i).getAsJsonObject();
+                for (int j = 0; j < i; j++) {
+                    JsonObject b = slots.get(j).getAsJsonObject();
+                    if (a.get("role").equals(b.get("role"))
+                            && Math.abs(a.get("x").getAsLong() - b.get("x").getAsLong()) < 18
+                            && Math.abs(a.get("y").getAsLong() - b.get("y").getAsLong()) < 18)
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        void display(BufferedWriter out, String original, JsonArray slots, Runnable background) throws IOException {
+            if (betterTemplate(slots)) {
                 JsonArray template = new JsonArray();
                 for (JsonElement e : slots) {
                     JsonObject pos = new JsonObject();
@@ -165,6 +188,7 @@ final class Bridge {
                     template.add(pos);
                 }
                 row.add("slots",template);
+                if (background != null) draw = background;
             }
             JsonArray inputs = new JsonArray(), outputs = new JsonArray();
             for (JsonElement e : slots) {
