@@ -1,5 +1,6 @@
 plugins { id 'fabric-loom' version '1.10.5' }
 repositories {
+    maven { url = 'https://maven.blamejared.com/'; content { includeGroup 'mezz.jei' } }
     maven { url = 'https://maven.architectury.dev/'; content { includeGroup 'dev.architectury' } }
     maven { url = 'https://maven.shedaniel.me/'; content { includeGroup 'me.shedaniel'; includeGroup 'me.shedaniel.cloth' } } }
 dependencies {
@@ -9,7 +10,19 @@ dependencies {
     modImplementation 'net.fabricmc.fabric-api:fabric-api:0.77.0+1.18.2'
     compileOnly('me.shedaniel.cloth:basic-math:0.5.1') { transitive = false }
     testImplementation('me.shedaniel.cloth:basic-math:0.5.1') { transitive = false }
+    modCompileOnly('mezz.jei:jei-1.18.2-fabric:10.2.1.1002') { transitive = false }
     modCompileOnly('dev.architectury:architectury-fabric:4.5.75') { transitive = false }
     modCompileOnly('me.shedaniel:RoughlyEnoughItems-api:8.4.737') { transitive = false }
 }
 remapJar { archiveClassifier = 'fabric' }
+
+// Keep the default test runtime free of both optional viewers.
+test { exclude '**/JeiPluginTest.class' }
+def jeiTest = tasks.register('jeiTest', Test) {
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath.filter {
+        it.name.startsWith('jei-1.18.2-fabric-')
+    }
+    include '**/JeiPluginTest.class'
+}
+check.dependsOn jeiTest

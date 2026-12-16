@@ -10,6 +10,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 
 public final class FabricBridge implements ClientModInitializer {
+    enum Provider { JEI, REI, NONE }
+
+    static Provider provider(boolean jei, boolean rei) {
+        if (jei) return Provider.JEI;
+        return rei ? Provider.REI : Provider.NONE;
+    }
+
     @Override public void onInitializeClient() {
         FabricLoader loader = FabricLoader.getInstance();
         Job.loader = "fabric";
@@ -24,7 +31,8 @@ public final class FabricBridge implements ClientModInitializer {
         };
         ClientCommandManager.DISPATCHER.register(Job.command());
         HudRenderCallback.EVENT.register((pose,delta) -> Job.frame());
-        if (loader.isModLoaded("roughlyenoughitems")) {
+        // JEI installs its viewer in onRuntimeAvailable, possibly after this initializer.
+        if (provider(loader.isModLoaded("jei"),loader.isModLoaded("roughlyenoughitems")) == Provider.REI) {
             try { Job.viewer = new ReiViewer(); }
             catch (LinkageError e) { org.apache.logging.log4j.LogManager.getLogger("Modklin").warn("REI unavailable",e); }
         }

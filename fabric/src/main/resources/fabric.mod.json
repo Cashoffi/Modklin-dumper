@@ -4,7 +4,10 @@
   "version": "0.1.0+mc1.18.2",
   "name": "Modklin Bridge",
   "environment": "client",
-  "entrypoints": { "client": ["dev.modklin.bridge.FabricBridge"] },
+  "entrypoints": {
+    "client": ["dev.modklin.bridge.FabricBridge"],
+    "jei_mod_plugin": ["dev.modklin.bridge.JeiViewer"]
+  },
   "depends": { "fabricloader": ">=0.12.0", "fabric": "*", "minecraft": "1.18.2", "java": ">=17" },
-  "suggests": { "roughlyenoughitems": "8.x" }
+  "suggests": { "jei": "10.x", "roughlyenoughitems": "8.x" }
 }
