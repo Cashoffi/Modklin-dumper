@@ -1,0 +1,18 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '6.0.54'
+}
+
+group = 'dev.modklin'
+version = '0.1.0+mc1.12.2-forge'
+java.toolchain.languageVersion = JavaLanguageVersion.of(8)
+minecraft {
+    mappings channel: 'stable', version: '39-1.12'
+}
+repositories { mavenCentral() }
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.12.2-14.23.5.2860'
+    testImplementation 'junit:junit:4.13.2'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+jar.finalizedBy 'reobfJar'

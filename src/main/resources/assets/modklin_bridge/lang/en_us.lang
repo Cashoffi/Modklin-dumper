@@ -1,0 +1,5 @@
+modklin.usage=Usage: /modklin dump
+modklin.start=Exporting data for Modklin…
+modklin.done=Modklin export saved to %s
+modklin.partial=Modklin export saved to %s with incomplete data. See manifest.json.
+modklin.failed=Modklin export failed. See the game log.

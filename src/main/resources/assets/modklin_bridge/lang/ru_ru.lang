@@ -1,0 +1,5 @@
+modklin.usage=Использование: /modklin dump
+modklin.start=Экспорт данных для Modklin…
+modklin.done=Данные для Modklin сохранены в %s
+modklin.partial=Данные для Modklin сохранены в %s не полностью. Подробности в manifest.json.
+modklin.failed=Не удалось сохранить данные для Modklin. Подробности в журнале игры.
