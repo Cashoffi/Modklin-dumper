@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "modklin_bridge",
+  "version": "0.1.0+mc1.19.2",
+  "name": "Modklin Bridge",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.modklin.bridge.FabricBridge"],
+    "jei_mod_plugin": ["dev.modklin.bridge.JeiViewer"]
+  },
+  "depends": { "fabricloader": ">=0.12.0", "fabric-api": "*", "minecraft": "1.19.2", "java": ">=17" },
+  "suggests": { "jei": "11.x", "roughlyenoughitems": "9.x" }
+}
