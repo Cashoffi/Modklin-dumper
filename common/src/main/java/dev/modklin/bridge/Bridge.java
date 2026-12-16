@@ -14,6 +14,7 @@ final class Bridge {
     final Map<String,String> types = new HashMap<>();
     final Map<String,String> signatures = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
+    private final Set<String> categoryIds = new HashSet<>();
     final Set<String> displayIds = new HashSet<>();
     final JsonArray categories = new JsonArray();
 
@@ -114,6 +115,17 @@ final class Bridge {
     // Keep the RecipeManager id and pack JSON. A machine layout may also expose
     // tanks, secondary outputs or amounts that Recipe.getIngredients omits.
     void applyLayouts(Path file) throws IOException {
+        // Categories are discovered in viewer order. Resolve aliases only once
+        // all native stations are known, including ones registered last.
+        for (JsonElement element : categories) {
+            JsonObject category = element.getAsJsonObject();
+            String id = category.get("id").getAsString();
+            JsonArray links = category.getAsJsonArray("recipe_types");
+            for (int i = links.size() - 1; i >= 0; i--) {
+                String type = links.get(i).getAsString();
+                if (!id.equals(type) && categoryIds.contains(type)) links.remove(i);
+            }
+        }
         if (viewerSlots.isEmpty()) return;
         Path updated = file.resolveSibling("recipes.tmp");
         try (BufferedReader in = Files.newBufferedReader(file);
@@ -146,6 +158,7 @@ final class Bridge {
         Category(String source, String id, String title, int w, int h) {
             this.source = source;
             this.id = id;
+            categoryIds.add(id);
             row = obj("id",id,"title",title,"width",w,"height",h,"recipe_types",recipeTypes,
                     "workstations",stations,"icon_item",null,"slots",new JsonArray(),"background_png",null);
             link(id);
@@ -230,8 +243,12 @@ final class Bridge {
             if (types.containsKey(original)) {
                 String type = types.get(original);
                 link(type);
-                if (inputs.size()>0 && outputs.size()>0)
-                    viewerSlots.putIfAbsent(original,slots);
+                // A missing compat tag can leave the native input slot empty.
+                // Its output still has a precise position on this background.
+                if (outputs.size()>0) {
+                    if (id.equals(type)) viewerSlots.put(original,slots);
+                    else if (inputs.size()>0) viewerSlots.putIfAbsent(original,slots);
+                }
                 return;
             }
             if (inputs.size()==0 || outputs.size()==0) throw new IllegalArgumentException("Incomplete display");

@@ -59,6 +59,46 @@ public class BridgeTest {
         return layout;
     }
 
+    @Test public void nativeMillingLayoutWinsEvenWithEmptyCompatTag() throws IOException {
+        for (boolean nativeFirst : List.of(false,true)) {
+            for (boolean empty : List.of(false,true)) {
+                Bridge bridge = new Bridge("fabric","test",Map.of(),true);
+                String type = "create:milling";
+                String id = empty ? "create:milling/compat/botania/orange_petal" : "create:milling/terracotta";
+                String result = empty ? "minecraft:orange_dye" : "minecraft:red_sand";
+                JsonObject raw = obj("type",type,"ingredients",List.of(empty
+                        ? obj("tag","botania:petals/orange") : obj("item","minecraft:terracotta")),
+                        "results",List.of(obj("item",result)));
+                JsonArray fallback = new JsonArray();
+                fallback.add(Bridge.slot("item",false,0,90,18,18,18,List.of(result),1));
+                JsonArray mill = new JsonArray();
+                mill.add(Bridge.slot("item",true,0,14,8,18,18,empty ? List.of() : List.of("minecraft:terracotta"),1));
+                mill.add(Bridge.slot("item",false,1,138,26,18,18,List.of(result),1));
+                JsonArray crusher = new JsonArray();
+                crusher.add(Bridge.slot("item",true,0,50,2,18,18,List.of("minecraft:terracotta"),1));
+                crusher.add(Bridge.slot("item",false,1,79,77,18,18,List.of(result),1));
+                Path file = temp.newFile().toPath();
+                try (BufferedWriter out = Files.newBufferedWriter(file)) {
+                    bridge.manager(out,id,raw,fallback);
+                    for (boolean nativeStation : List.of(nativeFirst,!nativeFirst)) {
+                        String station = nativeStation ? type : "create:crushing";
+                        bridge.new Category("jei",station,station,177,nativeStation ? 53 : 100)
+                                .display(out,id,nativeStation ? mill : crusher);
+                    }
+                }
+                bridge.applyLayouts(file);
+                JsonObject row = parse(Files.readString(file));
+                assertEquals(raw,row.get("raw_json"));
+                assertEquals(mill,row.get("slots"));
+                for (JsonElement element : bridge.categories) {
+                    JsonObject category = element.getAsJsonObject();
+                    assertEquals(category.get("id").getAsString().equals(type),
+                            category.getAsJsonArray("recipe_types").contains(new JsonPrimitive(type)));
+                }
+            }
+        }
+    }
+
     @Test public void jeiUsesOneCompleteWashingLayout() throws IOException {
         Path dir = temp.newFolder().toPath();
         Path file = dir.resolve("recipes.ndjson");
