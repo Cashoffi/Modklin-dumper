@@ -1,0 +1,11 @@
+{
+  "modklin.start": "Начинаю выгрузку Modklin…",
+  "modklin.world": "Сначала войдите в мир.",
+  "modklin.busy": "Выгрузка уже выполняется.",
+  "modklin.usage": "Использование: /modklin dump [icons]",
+  "modklin.progress": "Обработано иконок: %s/%s",
+  "modklin.done": "Выгрузка завершена. Папка %s",
+  "modklin.partial": "Выгружены не все данные. Проверьте манифест в %s",
+  "modklin.missing": "Сначала выполните /modklin dump.",
+  "modklin.failed": "Ошибка выгрузки. Подробности в журнале игры."
+}

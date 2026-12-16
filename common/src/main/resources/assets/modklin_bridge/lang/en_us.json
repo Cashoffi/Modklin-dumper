@@ -1,0 +1,11 @@
+{
+  "modklin.start": "Starting Modklin export…",
+  "modklin.world": "Join a world first.",
+  "modklin.busy": "An export is already running.",
+  "modklin.usage": "Usage: /modklin dump [icons]",
+  "modklin.progress": "Icons processed: %s/%s",
+  "modklin.done": "Export complete. See %s",
+  "modklin.partial": "Export incomplete. See the manifest in %s",
+  "modklin.missing": "Run /modklin dump first.",
+  "modklin.failed": "Export failed. See the game log."
+}

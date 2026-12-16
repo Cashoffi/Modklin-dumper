@@ -1,0 +1,184 @@
+package dev.modklin.bridge;
+
+import com.google.gson.*;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.Registry;
+import net.minecraft.network.chat.TranslatableComponent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluid;
+import org.apache.logging.log4j.LogManager;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+final class Job {
+    interface Viewer {
+        void collect(Bridge bridge, BufferedWriter out, List<Bridge.Category> backgrounds) throws IOException;
+    }
+    static Viewer viewer;
+    static Consumer<Fluid> fluidRenderer;
+    static String loader, version;
+    static final Map<String,String> mods = new HashMap<>();
+    private static Job active;
+    private static final Minecraft MC = Minecraft.getInstance();
+
+    static <S> LiteralArgumentBuilder<S> command() {
+        return LiteralArgumentBuilder.<S>literal("modklin").then(LiteralArgumentBuilder.<S>literal("dump")
+                .executes(c -> start(false)).then(LiteralArgumentBuilder.<S>literal("icons").executes(c -> start(true))));
+    }
+
+    private static void say(String key, Object... args) {
+        MC.gui.getChat().addMessage(new TranslatableComponent("modklin."+key,args));
+    }
+
+    static int start(boolean icons) {
+        if (active != null) say("busy");
+        else if (MC.level == null) say("world");
+        else {
+            active = new Job(icons);
+            say("start");
+            return 1;
+        }
+        return 0;
+    }
+
+    static void frame() {
+        if (active == null) return;
+        try {
+            if (!active.step()) return;
+        } catch (Exception | LinkageError e) {
+            LogManager.getLogger("Modklin").error("Dump failed",e);
+            say("failed");
+        }
+        active.capture.close();
+        if (active.pending != null) Publisher.cleanup(active.pending);
+        active = null;
+    }
+
+    private final Capture capture = new Capture();
+    private final Path root = MC.gameDirectory.toPath().resolve(".modklin"), old = root.resolve("dump");
+    private final boolean iconsOnly;
+    private final Queue<JsonObject> icons = new ArrayDeque<>();
+    private final List<Bridge.Category> backgrounds = new ArrayList<>();
+    private int index, done, total;
+    private Path pending;
+    private Bridge bridge;
+    private CompletableFuture<Void> serverTask;
+    private final Object level = MC.level;
+
+    Job(boolean iconsOnly) { this.iconsOnly = iconsOnly; }
+
+    private JsonElement read(String name) throws IOException {
+        try (Reader r = Files.newBufferedReader(old.resolve(name))) {
+            return new JsonParser().parse(r);
+        }
+    }
+
+    private void prepare() throws IOException {
+        Files.createDirectories(root);
+        pending = Files.createTempDirectory(root,"pending-");
+        Files.createDirectory(pending.resolve("icons"));
+        JsonArray rows;
+        if (iconsOnly) {
+            bridge = new Bridge(read("manifest.json").getAsJsonObject(),loader);
+            rows = read("registries.json").getAsJsonArray();
+        } else {
+            MinecraftServer server = MC.getSingleplayerServer();
+            bridge = new Bridge(loader,version,mods,server != null);
+            Snapshot snapshot = new Snapshot(bridge,pending);
+            snapshot.client(MC);
+            rows = snapshot.registry;
+            if (server == null) {
+                snapshot.server(null,MC.getConnection().getRecipeManager(),MC.getConnection().getTags());
+                serverTask = CompletableFuture.completedFuture(null);
+            } else {
+                serverTask = CompletableFuture.runAsync(() -> {
+                    try { snapshot.server(server,server.getRecipeManager(),server.getTags()); }
+                    catch (IOException e) { throw new UncheckedIOException(e); }
+                },server);
+            }
+        }
+        for (JsonElement e : rows) {
+            JsonObject row = e.getAsJsonObject();
+            String kind = row.get("kind").getAsString();
+            if (kind.equals("item") || kind.equals("fluid")) icons.add(row);
+        }
+        total = icons.size();
+    }
+
+    private void collect() throws IOException {
+        if (viewer == null) return;
+        bridge.caps.add("categories",Bridge.obj("file","categories.json","status","complete"));
+        try (BufferedWriter out = Files.newBufferedWriter(pending.resolve("recipes.ndjson"),StandardOpenOption.APPEND)) {
+            try { viewer.collect(bridge,out,backgrounds); }
+            catch (RuntimeException | LinkageError e) {
+                bridge.partial("categories",e.toString());
+                bridge.partial("recipes",e.toString());
+            }
+        }
+    }
+
+    private void icon(JsonObject row) throws IOException {
+        String kind = row.get("kind").getAsString(), id = row.get("id").getAsString();
+        String path = Bridge.icon(kind,id);
+        Path file = pending.resolve(path);
+        if (!iconsOnly && Publisher.reuse(old.resolve(path),file)) return;
+        ResourceLocation key = new ResourceLocation(id);
+        capture.save(file,16,16,4,() -> {
+            if (kind.equals("item")) MC.getItemRenderer().renderAndDecorateItem(new ItemStack(Registry.ITEM.get(key)),0,0);
+            else if (!id.equals("minecraft:empty")) fluidRenderer.accept(Registry.FLUID.get(key));
+        });
+    }
+
+    private boolean step() throws IOException {
+        if (pending == null) {
+            if (iconsOnly && !Files.isRegularFile(old.resolve("manifest.json"))) {
+                say("missing");
+                return true;
+            }
+            prepare();
+            return false;
+        }
+        if (serverTask != null) {
+            if (!serverTask.isDone()) return false;
+            serverTask.join();
+            serverTask = null;
+            if (level != MC.level) throw new IOException("World changed");
+            collect();
+            bridge.applyLayouts(pending.resolve("recipes.ndjson"));
+            return false;
+        }
+        long start = System.nanoTime();
+        for (int n=0; n<32 && !icons.isEmpty(); n++) {
+            JsonObject row = icons.remove();
+            try { icon(row); }
+            catch (Exception | LinkageError e) { bridge.partial("icons",row.get("id")+": "+e); }
+            if (++done % 500 == 0) say("progress",done,total);
+            if (System.nanoTime()-start >= 6000000L) break;
+        }
+        if (!icons.isEmpty()) return false;
+        if (index < backgrounds.size()) {
+            Bridge.Category c = backgrounds.get(index);
+            String path = "backgrounds/"+(index++)+"_"+c.id.replaceAll("[^A-Za-z0-9._-]","_")+".png";
+            try {
+                capture.save(pending.resolve(path),c.row.get("width").getAsInt(),c.row.get("height").getAsInt(),2,c.draw);
+                c.row.addProperty("background_png",path);
+            } catch (Exception | LinkageError e) { bridge.partial("categories",c.id+": "+e); }
+            return false;
+        }
+        if (!iconsOnly && bridge.caps.getAsJsonObject("categories").has("file"))
+            Publisher.json(pending,"categories.json",bridge.categories);
+        Publisher.json(pending,"manifest.json",bridge.manifest);
+        Publisher.commit(pending,iconsOnly);
+        boolean partial = bridge.caps.entrySet().stream().anyMatch(e ->
+                "partial".equals(e.getValue().getAsJsonObject().get("status").getAsString()));
+        say(partial ? "partial" : "done",".modklin/dump/");
+        return true;
+    }
+}

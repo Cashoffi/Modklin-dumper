@@ -1,0 +1,16 @@
+modLoader="javafml"
+loaderVersion="[36,37)"
+license="GPL-3.0"
+
+[[mods]]
+modId="modklin_bridge"
+version="0.1.0+mc1.16.5"
+displayName="Modklin Bridge"
+description="Bridge v1 client export for Modklin"
+
+[[dependencies.modklin_bridge]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.16.5]"
+ordering="NONE"
+side="CLIENT"

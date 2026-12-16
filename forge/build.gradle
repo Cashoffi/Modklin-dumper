@@ -1,0 +1,50 @@
+plugins { id 'net.minecraftforge.gradle' version '6.0.54' }
+minecraft { mappings channel: 'official', version: '1.16.5' }
+repositories { maven { url = 'https://maven.blamejared.com/'; content { includeGroup 'mezz.jei' } } }
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.16.5-36.2.42'
+    compileOnly fg.deobf('mezz.jei:jei-1.16.5:7.8.1.1018:api')
+}
+jar { archiveClassifier = 'forge'; finalizedBy 'reobfJar' }
+
+// FG 6 keeps MCP class names in 1.16.5 even with Mojang member mappings.
+// Translate only class names, leaving the shared source tree unchanged.
+def classes = [
+    'net.minecraft.core.Registry':'net.minecraft.util.registry.Registry',
+    'net.minecraft.core.NonNullList':'net.minecraft.util.NonNullList',
+    'net.minecraft.resources.ResourceLocation':'net.minecraft.util.ResourceLocation',
+    'net.minecraft.server.ServerResources':'net.minecraft.resources.DataPackRegistries',
+    'net.minecraft.server.packs.resources.Resource':'net.minecraft.resources.IResource',
+    'net.minecraft.server.packs.resources.ResourceManager':'net.minecraft.resources.IResourceManager',
+    'net.minecraft.tags.TagContainer':'net.minecraft.tags.ITagCollectionSupplier',
+    'net.minecraft.tags.TagCollection':'net.minecraft.tags.ITagCollection',
+    'net.minecraft.world.item.CreativeModeTab':'net.minecraft.item.ItemGroup',
+    'net.minecraft.world.item.ItemStack':'net.minecraft.item.ItemStack',
+    'net.minecraft.world.item.crafting.Ingredient':'net.minecraft.item.crafting.Ingredient',
+    'net.minecraft.world.item.crafting.Recipe':'net.minecraft.item.crafting.IRecipe',
+    'net.minecraft.world.item.crafting.RecipeManager':'net.minecraft.item.crafting.RecipeManager',
+    'net.minecraft.world.item.crafting.ShapedRecipe':'net.minecraft.item.crafting.ShapedRecipe',
+    'net.minecraft.world.item.crafting.UpgradeRecipe':'net.minecraft.item.crafting.SmithingRecipe',
+    'net.minecraft.network.chat.TranslatableComponent':'net.minecraft.util.text.TranslationTextComponent',
+    'net.minecraft.world.level.material.Fluid':'net.minecraft.fluid.Fluid',
+    'com.mojang.blaze3d.pipeline.RenderTarget':'net.minecraft.client.shader.Framebuffer',
+    'com.mojang.blaze3d.vertex.PoseStack':'com.mojang.blaze3d.matrix.MatrixStack',
+    'net.minecraft.client.gui.GuiComponent':'net.minecraft.client.gui.AbstractGui',
+    'net.minecraft.client.renderer.texture.TextureAtlas':'net.minecraft.client.renderer.texture.AtlasTexture'
+]
+def simple = classes.collectEntries { k,v -> [(k.tokenize('.').last()):v.tokenize('.').last()] }
+def shared = tasks.register('sharedSources', Sync) {
+    inputs.property('classes', classes)
+    from rootProject.file('common/src/main/java')
+    from rootProject.file('common/src/client/java')
+    into layout.buildDirectory.dir('generated/common')
+    filteringCharset = 'UTF-8'
+    filter { String line ->
+        if (line.startsWith('import ')) {
+            def key = line.substring(7, line.length()-1)
+            return classes.containsKey(key) ? "import ${classes[key]};" : line
+        }
+        line.replaceAll(/\b[A-Z]\w*\b/) { word -> simple.getOrDefault(word, word) }
+    }
+}
+sourceSets.main.java.srcDir shared
