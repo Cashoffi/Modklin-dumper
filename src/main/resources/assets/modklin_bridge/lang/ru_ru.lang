@@ -1,5 +1,10 @@
-modklin.usage=Использование: /modklin dump
+modklin.usage=Использование: /modklin dump | /modklin dump icons
 modklin.start=Экспорт данных для Modklin…
 modklin.done=Данные для Modklin сохранены в %s
 modklin.partial=Данные для Modklin сохранены в %s не полностью. Подробности в manifest.json.
 modklin.failed=Не удалось сохранить данные для Modklin. Подробности в журнале игры.
+modklin.busy=Экспорт Modklin уже выполняется.
+modklin.missing=Перед /modklin dump icons выполните /modklin dump.
+modklin.icons.progress=Обработка иконок: %s из %s
+modklin.icons.done=Сохранено иконок: %s из %s
+modklin.categories=Категорий JEI: %s, сохранено фонов: %s

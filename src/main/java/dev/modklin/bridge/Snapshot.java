@@ -20,10 +20,9 @@ import java.util.*;
 import static dev.modklin.bridge.Bridge.obj;
 
 final class Snapshot {
-    private final JsonObject manifest;
-    private final JsonArray registries = new JsonArray(), names = new JsonArray(), tabs = new JsonArray();
+    final JsonObject manifest;
+    final JsonArray registries = new JsonArray(), names = new JsonArray(), tabs = new JsonArray();
     private final String language;
-    boolean partial;
 
     Snapshot(Minecraft mc) {
         language = mc.getLanguageManager().getCurrentLanguage().getLanguageCode();
@@ -34,7 +33,6 @@ final class Snapshot {
     }
 
     private void incomplete(String section, String reason) {
-        partial = true;
         JsonObject cap = manifest.getAsJsonObject("capabilities").getAsJsonObject(section);
         cap.addProperty("status", "partial");
         if (!cap.has("reason")) cap.addProperty("reason", reason);
@@ -138,6 +136,5 @@ final class Snapshot {
                 out.newLine();
             }
         }
-        Publisher.json(dir, "manifest.json", manifest);
     }
 }

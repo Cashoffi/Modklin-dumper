@@ -30,13 +30,77 @@ public class BridgeTest {
         assertEquals("ore_dictionary", m.get("tag_system").getAsString());
         assertEquals("aaa", m.getAsJsonArray("mods").get(0).getAsJsonObject().get("id").getAsString());
         JsonObject caps = m.getAsJsonObject("capabilities");
-        assertEquals("unavailable", caps.getAsJsonObject("icons").get("status").getAsString());
+        assertEquals("unavailable", caps.getAsJsonObject("categories").get("status").getAsString());
         for (String file : Arrays.asList("registries.json", "tags.json", "recipes.ndjson",
                 "loot_tables.ndjson", "names.json", "creative_tabs.json")) {
             JsonObject c = caps.getAsJsonObject(file.split("[.]")[0]);
             assertEquals(file, c.get("file").getAsString());
             assertEquals("complete", c.get("status").getAsString());
         }
+    }
+
+    @Test public void iconPaths() {
+        assertEquals("icons/items/minecraft/leaves.png", Bridge.iconPath("minecraft:leaves", 0, false));
+        for (int meta = 1; meta <= 3; meta++) {
+            assertEquals("icons/items/minecraft/leaves__meta_" + meta + ".png",
+                    Bridge.iconPath("minecraft:leaves", meta, false));
+        }
+        assertEquals("icons/fluids/minecraft/water.png", Bridge.iconPath("water", 0, true));
+        assertEquals("icons/fluids/mod/hot/oil.png", Bridge.iconPath("mod:hot/oil", 0, true));
+        assertThrows(IllegalArgumentException.class, () -> Bridge.iconPath("bad:../../file", 0, false));
+        JsonObject icons = roundTrip(Bridge.icons(true));
+        assertEquals(64, icons.get("size").getAsInt());
+        assertEquals("complete", icons.get("status").getAsString());
+        assertEquals("partial", Bridge.icons(false).get("status").getAsString());
+        assertEquals("icons/items/<namespace>/<path>__meta_<meta>.png", icons.get("item_meta_pattern").getAsString());
+    }
+
+    @Test public void categories() throws IOException {
+        Path dir = temp.getRoot().toPath();
+        JsonObject craft = Bridge.category("minecraft.crafting", "Crafting", 116, 54);
+        craft.getAsJsonArray("workstations").add(Bridge.stack("minecraft:crafting_table", 0, 1));
+        craft.getAsJsonArray("slots").add(Bridge.obj("x", 94, "y", 18, "width", 18, "height", 18, "role", "output"));
+        craft.addProperty("background_png", "backgrounds/0_minecraft.crafting.png");
+        Publisher.json(dir, "categories.json", Arrays.asList(craft,
+                Bridge.category("minecraft.smelting", "Smelting", 82, 54)));
+        try (Reader in = Files.newBufferedReader(dir.resolve("categories.json"))) {
+            JsonArray rows = new JsonParser().parse(in).getAsJsonArray();
+            assertEquals(craft, rows.get(0));
+            assertEquals("[\"minecraft:crafting_shaped\",\"minecraft:crafting_shapeless\"]",
+                    craft.get("recipe_types").toString());
+            JsonObject furnace = rows.get(1).getAsJsonObject();
+            assertTrue(furnace.get("background_png").isJsonNull());
+            assertEquals("minecraft:smelting", furnace.getAsJsonArray("recipe_types").get(0).getAsString());
+        }
+    }
+
+    @Test public void reuseNonemptyIcons() throws IOException {
+        Path root = temp.getRoot().toPath();
+        Path old = root.resolve("old.png"), next = root.resolve("pending/icons/items/test.png");
+        assertFalse(Publisher.reuse(old, next));
+        Files.createFile(old);
+        assertFalse(Publisher.reuse(old, next));
+        Files.write(old, new byte[]{1, 2});
+        assertTrue(Publisher.reuse(old, next));
+        Files.delete(old);
+        assertArrayEquals(new byte[]{1, 2}, Files.readAllBytes(next));
+    }
+
+    @Test public void refreshOnlyReplacesIconsAndManifest() throws IOException {
+        Path dump = temp.newFolder("dump").toPath(), pending = temp.newFolder("pending").toPath();
+        Files.createDirectories(dump.resolve("icons/items"));
+        Files.createDirectories(pending.resolve("icons/items"));
+        Files.createFile(dump.resolve("icons/items/old.png"));
+        Files.createFile(pending.resolve("icons/items/new.png"));
+        Files.createFile(dump.resolve("categories.json"));
+        Publisher.json(dump, "manifest.json", 1);
+        Publisher.json(pending, "manifest.json", 2);
+        Publisher.commit(pending, true);
+        assertTrue(Files.exists(dump.resolve("categories.json")));
+        assertTrue(Files.exists(dump.resolve("icons/items/new.png")));
+        assertFalse(Files.exists(dump.resolve("icons/items/old.png")));
+        assertArrayEquals(new byte[]{'2'}, Files.readAllBytes(dump.resolve("manifest.json")));
+        assertEquals(1, temp.getRoot().list().length);
     }
 
     @Test public void wildcardsAreNotExpanded() {
@@ -75,11 +139,15 @@ public class BridgeTest {
                     assertEquals(2, pair.length);
                     assertTrue(keys.add(pair[0]));
                     assertFalse(pair[1].trim().isEmpty());
-                    assertEquals(pair[0].matches("modklin[.](done|partial)"), pair[1].contains("%s"));
+                    int args = pair[0].matches("modklin[.](done|partial)") ? 1
+                            : pair[0].matches("modklin[.](icons[.].*|categories)") ? 2 : 0;
+                    assertEquals(args, pair[1].split("%s", -1).length - 1);
+                    if ("modklin.usage".equals(pair[0])) assertTrue(pair[1].contains("/modklin dump icons"));
                 }
             }
             assertEquals(new HashSet<>(Arrays.asList("modklin.start", "modklin.usage", "modklin.done",
-                    "modklin.partial", "modklin.failed")), keys);
+                    "modklin.partial", "modklin.failed", "modklin.busy", "modklin.missing",
+                    "modklin.icons.progress", "modklin.icons.done", "modklin.categories")), keys);
         }
     }
 

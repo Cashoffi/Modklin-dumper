@@ -1,6 +1,5 @@
 package dev.modklin.bridge;
 
-import com.google.gson.JsonObject;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -15,14 +14,45 @@ final class Publisher {
         }
     }
 
+    static boolean reuse(Path previous, Path file) throws IOException {
+        if (!Files.isRegularFile(previous, LinkOption.NOFOLLOW_LINKS) || Files.size(previous) == 0) return false;
+        Files.createDirectories(file.getParent());
+        try {
+            Files.createLink(file, previous);
+        } catch (IOException | UnsupportedOperationException e) {
+            try {
+                Files.copy(previous, file);
+            } catch (FileAlreadyExistsException collision) {
+                throw collision;
+            } catch (IOException failure) {
+                Files.deleteIfExists(file);
+                throw failure;
+            }
+        }
+        return true;
+    }
+
     static void publish(Path root, Export export) throws IOException {
         Files.createDirectories(root);
         Path pending = Files.createTempDirectory(root, "pending-");
+        try {
+            export.write(pending);
+            commit(pending, false);
+        } finally {
+            cleanup(pending);
+        }
+    }
+
+    static void commit(Path pending, boolean iconsOnly) throws IOException {
+        Path root = pending.getParent();
         Path target = root.resolve("dump");
         Path backup = root.resolve("previous-" + UUID.randomUUID());
         try {
-            export.write(pending);
             if (Files.isSymbolicLink(target)) throw new IOException("Unexpected dump link");
+            if (iconsOnly) {
+                replaceFiles(pending, target, backup);
+                return;
+            }
             if (Files.exists(target)) {
                 try {
                     move(target, backup);
@@ -77,7 +107,7 @@ final class Publisher {
                 installed.add(name);
             }
         } catch (IOException failure) {
-            for (String name : installed) Files.deleteIfExists(target.resolve(name));
+            for (String name : installed) move(target.resolve(name), pending.resolve(name));
             Collections.reverse(saved);
             for (String name : saved) move(backup.resolve(name), target.resolve(name));
             throw failure;
@@ -85,11 +115,12 @@ final class Publisher {
         cleanup(backup);
     }
 
-    private static void cleanup(Path dir) {
+    static void cleanup(Path dir) {
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return;
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir)) {
             for (Path path : stream) {
-                if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) Files.delete(path);
+                if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) cleanup(path);
+                else Files.delete(path);
             }
         } catch (IOException ignored) { return; }
         try { Files.deleteIfExists(dir); } catch (IOException ignored) { /* locked or contains subfolders */ }
