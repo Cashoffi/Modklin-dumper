@@ -7,8 +7,10 @@ import mezz.jei.api.gui.ingredient.IRecipeSlotTooltipCallback;
 import mezz.jei.api.recipe.*;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.runtime.IJeiRuntime;
-import mezz.jei.gui.recipes.RecipeLayout;
-import mezz.jei.gui.ingredients.RecipeSlot;
+import mezz.jei.api.gui.IRecipeLayoutDrawable;
+import mezz.jei.api.gui.ingredient.IRecipeSlotView;
+import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
@@ -40,22 +42,12 @@ public final class JeiViewer implements IModPlugin {
     private static <T> void export(IRecipeManager manager, IRecipeCategory<T> category, Bridge bridge,
                                    BufferedWriter out, List<Bridge.Category> backgrounds) throws IOException {
         var bg = category.getBackground();
-        String id = category.getUid().toString();
-        Bridge.Category c = bridge.new Category("jei",id,category.getTitle().getString(),bg.getWidth(),bg.getHeight());
+        String id = category.getRecipeType().getUid().toString();
+        int width = bg != null ? bg.getWidth() : (int)call(category,"getWidth");
+        int height = bg != null ? bg.getHeight() : (int)call(category,"getHeight");
+        Bridge.Category c = bridge.new Category("jei",id,category.getTitle().getString(),width,height);
         List<T> recipes = manager.createRecipeLookup(category.getRecipeType()).get().toList();
-        T first = recipes.isEmpty() ? null : recipes.get(0);
-        c.draw = () -> {
-            PoseStack pose = new PoseStack();
-            bg.draw(pose,0,0);
-            if (first != null) {
-                try {
-                    var layout = layout(manager,category,first);
-                    category.draw(first,layout.getRecipeSlots().getView(),pose,-100,-100);
-                }
-                catch (RuntimeException | LinkageError e) { bridge.partial("categories",id+": "+e); }
-            }
-        };
-        backgrounds.add(c);
+        if (bg != null) c.draw = () -> bg.draw(new PoseStack(),0,0);
         for (Object catalyst : manager.getRecipeCatalysts(category,false)) {
             if (catalyst instanceof ItemStack && !((ItemStack)catalyst).isEmpty()) {
                 String item = Snapshot.item((ItemStack)catalyst);
@@ -74,30 +66,66 @@ public final class JeiViewer implements IModPlugin {
                     c.link(bridge.types.get(original));
                     if (c.row.getAsJsonArray("slots").size()>0 && bridge.types.get(original).startsWith("minecraft:")) continue;
                 }
-                var view = layout(manager,category,recipe);
+                var layout = manager.createRecipeLayoutDrawable(category,recipe,null);
+                var view = slots(layout);
+                if (c.row.getAsJsonArray("slots").size()==0) {
+                    c.draw = () -> {
+                        var pose = new PoseStack();
+                        if (bg != null) {
+                            bg.draw(pose,0,0);
+                            try { category.draw(recipe,view,pose,-100,-100); }
+                            catch (RuntimeException | LinkageError e) { bridge.partial("categories",id+": "+e); }
+                        } else {
+                            // New JEI categories draw frames and arrows as layout widgets.
+                            // This layout belongs only to the export. Hide its ingredients.
+                            layout.setPosition(0,0);
+                            for (var slot : view.getSlotViews()) {
+                                call(slot,"clearDisplayOverrides");
+                                call(slot,"createDisplayOverrides");
+                            }
+                            layout.drawRecipe(pose,-100,-100);
+                        }
+                    };
+                }
                 JsonArray slots = new JsonArray();
-                for (RecipeSlot slot : view.getRecipeSlots().getSlots()) add(slots,slot);
+                for (var slot : view.getSlotViews()) add(slots,slot);
                 c.display(out,original,slots);
             } catch (RuntimeException | LinkageError e) {
                 bridge.error(out,id+"/"+index,e);
             }
         }
+        if (c.draw != null) backgrounds.add(c);
+        else bridge.partial("categories",id+": no drawable layout");
     }
 
-    // JEI 9 returns a legacy wrapper even for categories using the new builder.
-    private static <T> RecipeLayout<?> layout(IRecipeManager manager, IRecipeCategory<T> category, T recipe) {
-        var wrapper = manager.createRecipeLayoutDrawable(category,recipe,null);
+    // Compile against JEI 9. Newer 1.18.2 builds expose the slots directly
+    // and moved both concrete layout and slot classes to different packages.
+    private static Object call(Object target, String method) {
         try {
-            var field = wrapper.getClass().getDeclaredField("recipeLayout");
-            field.setAccessible(true);
-            return (RecipeLayout<?>)field.get(wrapper);
+            Class<?> api = target instanceof IRecipeCategory<?> ? IRecipeCategory.class : target.getClass();
+            return api.getMethod(method).invoke(target);
         } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("JEI "+method,e);
+        }
+    }
+
+    private static IRecipeSlotsView slots(IRecipeLayoutDrawable layout) {
+        try {
+            var field = layout.getClass().getDeclaredField("recipeLayout");
+            field.setAccessible(true);
+            return (IRecipeSlotsView)call(call(field.get(layout),"getRecipeSlots"),"getView");
+        } catch (NoSuchFieldException modern) {
+            return (IRecipeSlotsView)call(layout,"getRecipeSlotsView");
+        } catch (IllegalAccessException e) {
             throw new IllegalStateException("Unsupported JEI layout",e);
         }
     }
 
-    private static void add(JsonArray slots, RecipeSlot slot) {
-        var r = slot.getRect();
+    private static void add(JsonArray slots, IRecipeSlotView slot) {
+        Object rect = call(slot,"getRect");
+        Rect2i r = rect instanceof Rect2i nativeRect ? nativeRect :
+                new Rect2i((int)call(rect,"getX"),(int)call(rect,"getY"),
+                        (int)call(rect,"getWidth"),(int)call(rect,"getHeight"));
         if (slot.getRole() == RecipeIngredientRole.RENDER_ONLY) return;
         boolean input = slot.getRole() != RecipeIngredientRole.OUTPUT;
         String kind = "item";
@@ -119,9 +147,16 @@ public final class JeiViewer implements IModPlugin {
                 r.getWidth()+2*pad,r.getHeight()+2*pad,entries,count);
         slots.add(row);
         if (!input && !entries.isEmpty()) {
+            if (rect instanceof Rect2i) {
+                try {
+                    for (Object line : (List<?>)call(slot,"getTooltip"))
+                        RecipeOutputs.tooltip(row,((Component)line).getString());
+                } catch (RuntimeException | LinkageError ignored) { }
+                return;
+            }
             // JEI 9 exposes callbacks for registration only.
             try {
-                var field = RecipeSlot.class.getDeclaredField("tooltipCallbacks");
+                var field = slot.getClass().getDeclaredField("tooltipCallbacks");
                 field.setAccessible(true);
                 List<Component> lines = new ArrayList<>();
                 lines.add(new net.minecraft.network.chat.TextComponent(""));

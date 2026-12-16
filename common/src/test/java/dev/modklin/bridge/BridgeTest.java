@@ -181,17 +181,19 @@ public class BridgeTest {
         assertEquals(2.5,outputs.get(1).getAsJsonObject().get("chance").getAsDouble(),0);
     }
 
-    @Test public void craftingOnlyPublishedForNewDisplays() throws IOException {
+    @Test public void craftingLayoutPublishedEvenWithoutNewDisplays() throws IOException {
         StringWriter text = new StringWriter();
         try (BufferedWriter out = new BufferedWriter(text)) {
             b.manager(out,"demo:id",obj("type","minecraft:crafting_shaped"),slots("demo:water"));
             Bridge.Category c = b.new Category("jei","minecraft:crafting","Crafting",90,90);
             c.display(out,"demo:id",slots("demo:water"));
             c.display(out,null,slots("demo:water"));
-            assertEquals(0,b.categories.size());
+            assertEquals(1,b.categories.size());
+            assertTrue(c.recipeTypes.contains(new JsonPrimitive("minecraft:crafting_shaped")));
+            assertTrue(c.recipeTypes.contains(new JsonPrimitive("minecraft:crafting_shapeless")));
             c.display(out,null,slots("demo:oil"));
             assertEquals(1,b.categories.size());
-            assertEquals(1,c.recipeTypes.size());
+            assertEquals(3,c.recipeTypes.size());
             assertEquals("minecraft:crafting",c.recipeTypes.get(0).getAsString());
         }
         assertEquals(2,text.toString().split(System.lineSeparator()).length);

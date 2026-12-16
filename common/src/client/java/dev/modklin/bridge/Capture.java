@@ -10,12 +10,9 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.lwjgl.BufferUtils;
 import static org.lwjgl.opengl.GL11.*;
 
-import java.awt.image.BufferedImage;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.*;
-import javax.imageio.ImageIO;
 
 final class Capture implements AutoCloseable {
     private final Minecraft mc = Minecraft.getInstance();
@@ -41,7 +38,7 @@ final class Capture implements AutoCloseable {
         int texture = RenderSystem.getShaderTexture(0);
         model.setIdentity();
         RenderSystem.applyModelViewMatrix();
-        RenderSystem.setProjectionMatrix(com.mojang.math.Matrix4f.orthographic(0,width,height,0,-1000,1000));
+        RenderSystem.setProjectionMatrix(guiProjection(width,height));
         try {
             if (buffer == null || buffer.width != w || buffer.height != h) {
                 close();
@@ -76,22 +73,12 @@ final class Capture implements AutoCloseable {
             RenderSystem.applyModelViewMatrix();
             mc.getMainRenderTarget().bindWrite(true);
         }
-        BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        for (int y = h - 1; y >= 0; y--) {
-            for (int x = 0; x < w; x++) {
-                int rgb = (pixels.get() & 255) << 16 | (pixels.get() & 255) << 8 | pixels.get() & 255;
-                image.setRGB(x, y, pixels.get() << 24 | rgb);
-            }
-        }
-        Files.createDirectories(path.getParent());
-        try (OutputStream out = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW)) {
-            if (!ImageIO.write(image, "png", out)) throw new IOException("Missing PNG encoder");
-        } catch (FileAlreadyExistsException collision) {
-            throw collision;
-        } catch (IOException | RuntimeException e) {
-            Files.deleteIfExists(path);
-            throw e;
-        }
+        Png.write(path,w,h,pixels);
+    }
+
+    static com.mojang.math.Matrix4f guiProjection(int width, int height) {
+        // Minecraft 1.18.2 takes left, right, top, bottom, near, far.
+        return com.mojang.math.Matrix4f.orthographic(0,width,0,height,-1000,1000);
     }
 
     @Override

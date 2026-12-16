@@ -51,7 +51,7 @@ final class Bridge {
     }
 
     private void resetIcons() {
-        caps.add("icons",obj("status","complete","size",64,"item_pattern",ITEM,"fluid_pattern",FLUID));
+        caps.add("icons",obj("status","complete","size",64,"origin","top_left","item_pattern",ITEM,"fluid_pattern",FLUID));
     }
 
     static String icon(String kind, String id) {
@@ -135,24 +135,21 @@ final class Bridge {
         final JsonArray recipeTypes = new JsonArray(), stations = new JsonArray();
         final JsonObject row;
         Runnable draw;
-        boolean published;
 
         Category(String source, String id, String title, int w, int h) {
             this.source = source;
             this.id = id;
             row = obj("id",id,"title",title,"width",w,"height",h,"recipe_types",recipeTypes,
                     "workstations",stations,"icon_item",null,"slots",new JsonArray(),"background_png",null);
-            // Vanilla crafting is already represented by RecipeManager. Only
-            // publish this category if the viewer contributes a new recipe.
-            if (!id.equals("minecraft:crafting")) {
-                link(id);
-                categories.add(row);
-                published = true;
+            link(id);
+            if (id.equals("minecraft:crafting") || id.equals("minecraft:plugins/crafting")) {
+                link("minecraft:crafting_shaped");
+                link("minecraft:crafting_shapeless");
             }
+            categories.add(row);
         }
 
         void link(String type) {
-            if (id.equals("minecraft:crafting") && !type.equals(id)) return;
             JsonPrimitive key = new JsonPrimitive(type);
             if (!recipeTypes.contains(key)) recipeTypes.add(key);
         }
@@ -188,10 +185,6 @@ final class Bridge {
             if ((original == null || id.equals("minecraft:crafting")) && signatures.containsKey(key)) {
                 link(signatures.get(key));
                 return;
-            }
-            if (!published) {
-                categories.add(row);
-                published = true;
             }
             link(id);
             String synthetic = "modklin_bridge:"+source+"/"+UUID.nameUUIDFromBytes(

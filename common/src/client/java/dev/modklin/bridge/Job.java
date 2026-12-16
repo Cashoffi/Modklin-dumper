@@ -63,6 +63,7 @@ final class Job {
     private final Capture capture = new Capture();
     private final Path root = mc.gameDirectory.toPath().resolve(".modklin"), old = root.resolve("dump");
     private final boolean iconsOnly;
+    private boolean reuseIcons;
     private final Queue<JsonObject> icons = new ArrayDeque<>();
     private final List<Bridge.Category> backgrounds = new ArrayList<>();
     private int index, done, total, failedIcons, savedBackgrounds;
@@ -88,6 +89,14 @@ final class Job {
             bridge = new Bridge(read("manifest.json").getAsJsonObject(),loader);
             rows = read("registries.json").getAsJsonArray();
         } else {
+            // Dumps without the orientation marker may contain inverted PNGs.
+            if (Files.isRegularFile(old.resolve("manifest.json"))) {
+                try {
+                    var previous = read("manifest.json").getAsJsonObject();
+                    reuseIcons = new JsonPrimitive("top_left").equals(previous.getAsJsonObject("capabilities")
+                            .getAsJsonObject("icons").get("origin"));
+                } catch (IOException | RuntimeException ignored) { /* regenerate */ }
+            }
             MinecraftServer server = mc.getSingleplayerServer();
             bridge = new Bridge(loader,version,mods,server != null);
             Snapshot snapshot = new Snapshot(bridge,pending);
@@ -127,7 +136,7 @@ final class Job {
         String kind = row.get("kind").getAsString(), id = row.get("id").getAsString();
         String path = Bridge.icon(kind,id);
         Path file = pending.resolve(path);
-        if (!iconsOnly && Publisher.reuse(old.resolve(path),file)) return;
+        if (reuseIcons && Publisher.reuse(old.resolve(path),file)) return;
         ResourceLocation key = new ResourceLocation(id);
         capture.save(file,16,16,4,() -> {
             if (kind.equals("item")) mc.getItemRenderer().renderAndDecorateItem(new ItemStack(Registry.ITEM.get(key)),0,0);
@@ -153,7 +162,6 @@ final class Job {
             serverTask = null;
             if (level != mc.level) throw new IOException("World changed");
             collect();
-            backgrounds.removeIf(c -> !c.published);
             bridge.applyLayouts(pending.resolve("recipes.ndjson"));
             return false;
         }
