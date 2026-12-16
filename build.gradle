@@ -1,0 +1,19 @@
+subprojects {
+    apply plugin: 'java'
+    group = 'dev.modklin'
+    version = '0.1.0+mc1.20.1'
+    java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+    repositories { mavenCentral() }
+    tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+    dependencies { testImplementation 'junit:junit:4.13.2' }
+    if (name != 'common') {
+        sourceSets.main.java.srcDirs rootProject.file('common/src/main/java'), rootProject.file('common/src/client/java')
+        sourceSets.test.java.srcDir rootProject.file('common/src/clientTest/java')
+        sourceSets.main.resources.srcDir rootProject.file('common/src/main/resources')
+        base.archivesName = 'modklin-bridge'
+    }
+}
+project(':common') {
+    dependencies { implementation 'com.google.code.gson:gson:2.8.0' }
+    jar.enabled = false
+}

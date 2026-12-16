@@ -1,0 +1,347 @@
+package dev.modklin.bridge;
+
+import com.google.gson.*;
+import org.junit.*;
+import org.junit.rules.TemporaryFolder;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import static org.junit.Assert.*;
+import static dev.modklin.bridge.Bridge.obj;
+
+public class BridgeTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+    private final Bridge b = new Bridge("forge","47.3.0",Collections.singletonMap("demo","1"),true);
+
+    private JsonObject parse(String line) {
+        return new JsonParser().parse(line).getAsJsonObject();
+    }
+
+    @Test public void manifest() {
+        for (String loader : Arrays.asList("forge","fabric")) {
+            Bridge bridge = new Bridge(loader,"1",Collections.singletonMap("demo","1"),true);
+            JsonObject m = parse(Bridge.JSON.toJson(bridge.manifest));
+            assertEquals(1,m.get("bridge_schema_version").getAsInt());
+            assertEquals("1.20.1",m.get("mc_version").getAsString());
+            assertEquals("registry_tags",m.get("tag_system").getAsString());
+            assertEquals(loader,m.getAsJsonObject("loader").get("id").getAsString());
+            JsonObject caps = m.getAsJsonObject("capabilities");
+            assertEquals("unavailable",caps.getAsJsonObject("categories").get("status").getAsString());
+            for (String name : Arrays.asList("registries.json","names.json","recipes.ndjson","loot_tables.ndjson",
+                    "tags.json","creative_tabs.json"))
+                assertEquals(name,caps.getAsJsonObject(name.split("[.]")[0]).get("file").getAsString());
+            assertFalse(m.toString().contains("legacy_meta"));
+        }
+    }
+
+    @Test public void paths() {
+        JsonObject icons = b.caps.getAsJsonObject("icons");
+        assertEquals(64,icons.get("size").getAsInt());
+        assertEquals("icons/items/<namespace>/<path>.png",icons.get("item_pattern").getAsString());
+        assertEquals("icons/fluids/<namespace>/<path>.png",icons.get("fluid_pattern").getAsString());
+        assertEquals("icons/items/a/b/c.png",Bridge.icon("item","a:b/c"));
+        assertEquals("icons/fluids/demo/oil.png",Bridge.icon("fluid","demo:oil"));
+        assertThrows(IllegalArgumentException.class,() -> Bridge.icon("item","a:../b"));
+    }
+
+    private JsonArray slots(String fluid) {
+        JsonArray slots = new JsonArray();
+        slots.add(Bridge.slot("fluid",true,0,2,4,16,32,Collections.singletonList(fluid),500));
+        slots.add(Bridge.slot("item",false,1,65,10,18,18,Collections.singletonList("demo:dust"),2));
+        return slots;
+    }
+
+    private JsonArray washing(int... xs) {
+        JsonArray layout = new JsonArray();
+        layout.add(Bridge.slot("item",true,0,xs.length == 1 ? 20 : 15,47,18,18,List.of("minecraft:gravel"),1));
+        for (int x : xs)
+            layout.add(Bridge.slot("item",false,layout.size(),x,47,18,18,List.of("demo:out"+x),1));
+        return layout;
+    }
+
+    @Test public void nativeMillingLayoutWinsEvenWithEmptyCompatTag() throws IOException {
+        for (boolean nativeFirst : List.of(false,true)) {
+            for (boolean empty : List.of(false,true)) {
+                Bridge bridge = new Bridge("fabric","test",Map.of(),true);
+                String type = "create:milling";
+                String id = empty ? "create:milling/compat/botania/orange_petal" : "create:milling/terracotta";
+                String result = empty ? "minecraft:orange_dye" : "minecraft:red_sand";
+                JsonObject raw = obj("type",type,"ingredients",List.of(empty
+                        ? obj("tag","botania:petals/orange") : obj("item","minecraft:terracotta")),
+                        "results",List.of(obj("item",result)));
+                JsonArray fallback = new JsonArray();
+                fallback.add(Bridge.slot("item",false,0,90,18,18,18,List.of(result),1));
+                JsonArray mill = new JsonArray();
+                mill.add(Bridge.slot("item",true,0,14,8,18,18,empty ? List.of() : List.of("minecraft:terracotta"),1));
+                mill.add(Bridge.slot("item",false,1,138,26,18,18,List.of(result),1));
+                JsonArray crusher = new JsonArray();
+                crusher.add(Bridge.slot("item",true,0,50,2,18,18,List.of("minecraft:terracotta"),1));
+                crusher.add(Bridge.slot("item",false,1,79,77,18,18,List.of(result),1));
+                Path file = temp.newFile().toPath();
+                try (BufferedWriter out = Files.newBufferedWriter(file)) {
+                    bridge.manager(out,id,raw,fallback);
+                    for (boolean nativeStation : List.of(nativeFirst,!nativeFirst)) {
+                        String station = nativeStation ? type : "create:crushing";
+                        bridge.new Category("jei",station,station,177,nativeStation ? 53 : 100)
+                                .display(out,id,nativeStation ? mill : crusher);
+                    }
+                }
+                bridge.applyLayouts(file);
+                JsonObject row = parse(Files.readString(file));
+                assertEquals(raw,row.get("raw_json"));
+                assertEquals(mill,row.get("slots"));
+                for (JsonElement element : bridge.categories) {
+                    JsonObject category = element.getAsJsonObject();
+                    assertEquals(category.get("id").getAsString().equals(type),
+                            category.getAsJsonArray("recipe_types").contains(new JsonPrimitive(type)));
+                }
+            }
+        }
+    }
+
+    @Test public void jeiUsesOneCompleteWashingLayout() throws IOException {
+        Path dir = temp.newFolder().toPath();
+        Path file = dir.resolve("recipes.ndjson");
+        Bridge.Category c = b.new Category("jei","create:fan_washing","Bulk Washing",178,72);
+        Runnable background = () -> {};
+        JsonArray single = washing(141), pair = washing(131,150);
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:single",obj("type","create:splashing"),single);
+            b.manager(out,"demo:pair",obj("type","create:splashing"),single);
+            c.display(out,"demo:single",single,() -> {});
+            c.display(out,"demo:pair",pair,background);
+            c.display(out,null,washing(32,100,150),() -> {});
+            c.display(out,null,washing(131,141,150),() -> {});
+            c.display(out,null,washing(140),() -> {});
+        }
+        b.applyLayouts(file);
+        List<String> rows = Files.readAllLines(file);
+        assertEquals(single,parse(rows.get(0)).get("slots"));
+        assertEquals(pair,parse(rows.get(1)).get("slots"));
+        assertSame(background,c.draw);
+        Publisher.json(dir,"categories.json",b.categories);
+        JsonArray template = new JsonParser().parse(Files.readString(dir.resolve("categories.json")))
+                .getAsJsonArray().get(0).getAsJsonObject().getAsJsonArray("slots");
+        assertEquals(3,template.size());
+        assertEquals(15,template.get(0).getAsJsonObject().get("x").getAsInt());
+        assertEquals(131,template.get(1).getAsJsonObject().get("x").getAsInt());
+        assertEquals(150,template.get(2).getAsJsonObject().get("x").getAsInt());
+    }
+
+    @Test public void viewerAndManager() throws IOException {
+        for (String viewer : Arrays.asList("rei","jei")) {
+            Path dir = temp.newFolder().toPath();
+            Bridge.Category c = b.new Category(viewer,"demo:washer","Washer",100,45);
+            c.row.addProperty("background_png","backgrounds/0_demo_washer.png");
+            c.stations.add(obj("id","demo:machine"));
+            Path recipes = dir.resolve("recipes.ndjson");
+            try (BufferedWriter out = Files.newBufferedWriter(recipes)) {
+                b.manager(out,"demo:id",obj("type","demo:wash","power",50),slots("demo:water"));
+                c.display(out,"demo:id",slots("demo:other"));
+                c.display(out,null,slots("demo:water"));
+                c.display(out,null,slots("demo:oil"));
+                c.display(out,null,slots("demo:oil"));
+            }
+            b.applyLayouts(recipes);
+            List<String> rows = Files.readAllLines(recipes);
+            assertTrue(rows.get(0).contains("demo:other"));
+            assertEquals(2,rows.size());
+            assertEquals(50,parse(rows.get(0)).getAsJsonObject("raw_json").get("power").getAsInt());
+            JsonObject r = parse(rows.get(1));
+            assertEquals(viewer,r.get("source").getAsString());
+            assertEquals("demo:washer",r.get("category_id").getAsString());
+            assertEquals(500,r.getAsJsonArray("slots").get(0).getAsJsonObject().get("count").getAsInt());
+            Publisher.json(dir,"categories.json",b.categories);
+            JsonObject category = new JsonParser().parse(Files.readAllLines(dir.resolve("categories.json")).get(0))
+                    .getAsJsonArray().get(0).getAsJsonObject();
+            assertTrue(category.getAsJsonArray("recipe_types").contains(r.getAsJsonObject("raw_json").get("type")));
+            assertTrue(category.getAsJsonArray("recipe_types").contains(new JsonPrimitive("demo:wash")));
+            assertEquals(2,category.getAsJsonArray("slots").size());
+            assertFalse(category.getAsJsonArray("slots").get(0).getAsJsonObject().has("entries"));
+        }
+    }
+
+    @Test public void isolatedFailure() throws IOException {
+        Path file = temp.newFile().toPath();
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            Bridge.Category c = b.new Category("jei","demo:bad","Broken",80,54);
+            Exception failure = assertThrows(IllegalArgumentException.class,() -> c.display(out,null,new JsonArray()));
+            b.error(out,"demo:bad",failure);
+            b.manager(out,"demo:ok",obj("type","minecraft:smithing"),slots("demo:water"));
+        }
+        List<String> records = Files.readAllLines(file);
+        assertEquals("error",parse(records.get(0)).get("status").getAsString());
+        assertEquals("demo:ok",parse(records.get(1)).get("id").getAsString());
+        assertEquals("partial",b.caps.getAsJsonObject("recipes").get("status").getAsString());
+    }
+
+    @Test public void iconsOnly() throws IOException {
+        Path root = temp.newFolder().toPath(), old = Files.createDirectory(root.resolve("dump"));
+        Path pending = Files.createTempDirectory(root,"pending-");
+        Files.write(old.resolve("recipes.ndjson"),Collections.singletonList("preserved"));
+        Files.createDirectory(pending.resolve("icons"));
+        Publisher.json(pending,"manifest.json",new Bridge(b.manifest,"forge").manifest);
+        Publisher.commit(pending,true);
+        assertEquals("preserved",Files.readAllLines(old.resolve("recipes.ndjson")).get(0));
+        assertTrue(Files.isDirectory(old.resolve("icons")));
+        assertThrows(IOException.class,() -> new Bridge(b.manifest,"fabric"));
+    }
+
+    @Test public void translations() throws IOException {
+        Path dir = Paths.get("src/main/resources/assets/modklin_bridge/lang");
+        assertEquals(2,Objects.requireNonNull(dir.toFile().list()).length);
+        for (String lang : Arrays.asList("en_us","ru_ru")) {
+            JsonObject messages = parse(String.join("",Files.readAllLines(dir.resolve(lang+".json"))));
+            JsonObject expected = new JsonObject();
+            for (String line : Files.readAllLines(Paths.get("src/test/resources/1.12.2",lang+".lang"))) {
+                String[] pair = line.split("=",2);
+                expected.addProperty(pair[0],pair[1]);
+            }
+            assertEquals(10,expected.entrySet().size());
+            assertEquals(expected,messages);
+        }
+    }
+
+    @Test public void thermalOutputsSurviveLayoutReplacement() throws IOException {
+        JsonObject raw = obj("type","thermal:insolator","boostable",true,"locked",false,
+                "result",Arrays.asList(obj("item","demo:seed","chance",2.5),
+                        obj("item","demo:dust","chance",1.1),obj("item","demo:leaf","chance",0.25),
+                        obj("fluid","demo:oil","amount",500)));
+        Path path = temp.newFile().toPath();
+        try (BufferedWriter out = Files.newBufferedWriter(path)) {
+            b.manager(out,"demo:id",raw,new JsonArray());
+            Bridge.Category category = b.new Category("jei","thermal:machine","Machine",100,45);
+            JsonArray display = slots("demo:water");
+            RecipeOutputs.tooltip(display.get(1).getAsJsonObject(),"50%");
+            category.display(out,"demo:id",display);
+            assertTrue(category.recipeTypes.contains(new JsonPrimitive("thermal:insolator")));
+            assertTrue(category.recipeTypes.contains(new JsonPrimitive("thermal:machine")));
+        }
+        b.applyLayouts(path);
+        JsonObject row = parse(Files.readAllLines(path).get(0));
+        assertEquals(raw,row.get("raw_json"));
+        JsonArray outputs = row.getAsJsonArray("outputs");
+        assertEquals(1.1,row.getAsJsonArray("slots").get(1).getAsJsonObject().get("chance").getAsDouble(),0);
+        assertEquals(4,outputs.size());
+        double[] expected = {2.5,1.1,0.25,1.0};
+        for (int i=0;i<expected.length;i++) {
+            JsonPrimitive chance = outputs.get(i).getAsJsonObject().getAsJsonPrimitive("chance");
+            assertTrue(chance.isNumber());
+            assertEquals(expected[i],chance.getAsDouble(),0);
+        }
+        assertEquals(2,outputs.get(1).getAsJsonObject().get("count").getAsInt());
+        assertEquals(500,outputs.get(3).getAsJsonObject().get("count").getAsInt());
+    }
+
+    @Test public void createChancesFollowOutputsWhenViewerReordersThem() throws IOException {
+        for (String viewer : List.of("jei","rei")) {
+            Bridge bridge = new Bridge("fabric","test",Map.of(),true);
+            JsonObject raw = obj("type","create:milling","results",List.of(
+                    obj("item","demo:flour","chance",1.0),obj("item","demo:seed","chance",0.25)));
+            JsonArray layout = new JsonArray();
+            layout.add(Bridge.slot("item",true,0,0,0,18,18,List.of("demo:grain"),1));
+            layout.add(Bridge.slot("item",false,1,36,0,18,18,List.of("demo:seed"),1));
+            layout.add(Bridge.slot("item",false,2,54,0,18,18,List.of("demo:flour"),1));
+            RecipeOutputs.tooltip(layout.get(1).getAsJsonObject(),"100%");
+            RecipeOutputs.tooltip(layout.get(2).getAsJsonObject(),"5%");
+            Path file = temp.newFile().toPath();
+            try (BufferedWriter out = Files.newBufferedWriter(file)) {
+                bridge.manager(out,"demo:mill",raw,new JsonArray());
+                bridge.new Category(viewer,"create:milling","Mill",72,18).display(out,"demo:mill",layout);
+            }
+            bridge.applyLayouts(file);
+            JsonObject row = parse(Files.readString(file));
+            assertEquals(raw,row.get("raw_json"));
+            JsonArray slots = row.getAsJsonArray("slots");
+            assertEquals(0.25,slots.get(1).getAsJsonObject().get("chance").getAsDouble(),0);
+            assertEquals(1.0,slots.get(2).getAsJsonObject().get("chance").getAsDouble(),0);
+            assertEquals(0.25,row.getAsJsonArray("outputs").get(1).getAsJsonObject().get("chance").getAsDouble(),0);
+        }
+    }
+
+    @Test public void viewerChanceIsOnlyAFallback() {
+        JsonArray slots = new JsonArray();
+        JsonObject slot = Bridge.slot("item",false,0,1,1,18,18,List.of("demo:seed"),1);
+        RecipeOutputs.tooltip(slot,"Chance 12,5%");
+        slots.add(slot);
+        for (double chance : new double[]{0.25,1.0,2.5,1.1}) {
+            JsonObject raw = obj("results",List.of(obj("item","demo:seed","chance",chance)));
+            assertEquals(chance,RecipeOutputs.read(raw,slots).get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+        }
+        assertEquals(2.5,RecipeOutputs.read(obj("chance",2.5),slots)
+                .get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+        assertEquals(0.125,RecipeOutputs.read(obj("result","demo:seed"),slots)
+                .get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+    }
+
+    @Test public void createFluidVolumesSurviveViewerMerge() throws IOException {
+        for (String loader : List.of("fabric","forge")) {
+            boolean fabric = loader.equals("fabric");
+            Bridge bridge = new Bridge(loader,"test",Map.of(),true);
+            JsonObject raw = obj("type","create:mixing","ingredients",List.of(
+                    obj("item","create:wheat_flour"),obj("fluid","minecraft:water","amount",fabric ? 81000 : 1000),
+                    obj("fluid","minecraft:lava","amount",fabric ? 8100 : 100)),
+                    "results",List.of(obj("fluid","create:tea","amount",fabric ? 27000 : 333)));
+            String original = raw.toString();
+            JsonArray display = new JsonArray();
+            display.add(Bridge.slot("fluid",true,0,0,0,18,18,List.of("minecraft:lava"),78));
+            display.add(Bridge.slot("fluid",true,1,20,0,18,18,List.of("minecraft:water"),753));
+            display.add(Bridge.slot("fluid",false,2,60,0,18,18,List.of("create:tea"),253));
+            Path file = temp.newFile().toPath();
+            try (BufferedWriter out = Files.newBufferedWriter(file)) {
+                bridge.manager(out,"create:test",raw,new JsonArray());
+                bridge.new Category("jei","create:mixing","Mixing",100,45)
+                        .display(out,"create:test",display);
+            }
+            bridge.applyLayouts(file);
+            JsonObject row = parse(Files.readString(file));
+            assertEquals(original,row.get("raw_json").toString());
+            JsonArray merged = row.getAsJsonArray("slots");
+            assertEquals(100,merged.get(0).getAsJsonObject().get("count").getAsInt());
+            assertEquals(1000,merged.get(1).getAsJsonObject().get("count").getAsInt());
+            assertEquals(333,merged.get(2).getAsJsonObject().get("count").getAsInt());
+            assertEquals(333,row.getAsJsonArray("outputs").get(0).getAsJsonObject().get("count").getAsInt());
+        }
+    }
+
+    @Test public void fabricFluidUnitsDependOnSource() {
+        assertEquals(1000,FluidAmounts.millibuckets(81000));
+        assertEquals(100,FluidAmounts.millibuckets(8100));
+        assertEquals(2,FluidAmounts.millibuckets(122));
+        assertEquals(1000,FluidAmounts.jeiFabric(61000,"create:automatic_brewing","0.5.1-i-build.1630"));
+        assertEquals(100,FluidAmounts.jeiFabric(6325,"create:compacting","0.5.1-i"));
+        assertEquals(100,FluidAmounts.jeiFabric(8100,"other:mixing","0.5.1-i"));
+        assertEquals(1000,FluidAmounts.jeiFabric(81000,"create:mixing",null));
+    }
+
+    @Test public void chanceSources() {
+        JsonObject raw = obj("result","demo:dust","chance",0.25,"secondary_output",obj("item","demo:seed"),
+                "secondaryChance",1.1);
+        JsonArray outputs = RecipeOutputs.read(raw,new JsonArray());
+        assertEquals(0.25,outputs.get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+        assertEquals(1.1,outputs.get(1).getAsJsonObject().get("chance").getAsDouble(),0);
+        raw = obj("results",Arrays.asList(obj("item","demo:dust","probability","25%"),
+                obj("item","demo:dust","chance",2.5)));
+        outputs = RecipeOutputs.read(raw,new JsonArray());
+        assertEquals(0.25,outputs.get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+        assertEquals(2.5,outputs.get(1).getAsJsonObject().get("chance").getAsDouble(),0);
+    }
+
+    @Test public void craftingLayoutPublishedEvenWithoutNewDisplays() throws IOException {
+        StringWriter text = new StringWriter();
+        try (BufferedWriter out = new BufferedWriter(text)) {
+            b.manager(out,"demo:id",obj("type","minecraft:crafting_shaped"),slots("demo:water"));
+            Bridge.Category c = b.new Category("jei","minecraft:crafting","Crafting",90,90);
+            c.display(out,"demo:id",slots("demo:water"));
+            c.display(out,null,slots("demo:water"));
+            assertEquals(1,b.categories.size());
+            assertTrue(c.recipeTypes.contains(new JsonPrimitive("minecraft:crafting_shaped")));
+            assertTrue(c.recipeTypes.contains(new JsonPrimitive("minecraft:crafting_shapeless")));
+            c.display(out,null,slots("demo:oil"));
+            assertEquals(1,b.categories.size());
+            assertEquals(3,c.recipeTypes.size());
+            assertEquals("minecraft:crafting",c.recipeTypes.get(0).getAsString());
+        }
+        assertEquals(2,text.toString().split(System.lineSeparator()).length);
+    }
+}
