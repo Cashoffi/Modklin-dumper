@@ -40,9 +40,21 @@ public class JeiPluginTest {
             assertEquals("modklin_bridge:viewer",plugin.getPluginUid().toString());
             var runtime = (IJeiRuntime)java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                     new Class<?>[]{IJeiRuntime.class},(proxy,method,args) -> { throw new AssertionError(method); });
+            Job.mods.put("jei","19.27.0.340");
             plugin.onRuntimeAvailable(runtime);
             assertNotNull(Job.viewer);
+
+            Job.mods.put("emi","1.1.24");
+            Job.mods.put("toomanyrecipeviewers","0.8.1");
+            assertEquals(Job.Provider.EMI,Job.provider(Job.mods.keySet(),false));
+            Job.Viewer emi = (bridge,out,backgrounds) -> {};
+            Job.viewer = emi;
+            plugin.onRuntimeUnavailable();
+            assertSame(emi,Job.viewer);
+            plugin.onRuntimeAvailable(runtime);
+            assertSame(emi,Job.viewer);
         } finally {
+            Job.mods.clear();
             Job.viewer = null;
         }
     }

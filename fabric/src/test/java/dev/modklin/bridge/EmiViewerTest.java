@@ -26,7 +26,7 @@ public class EmiViewerTest {
                 var output = EmiStack.of(Items.DIAMOND).setChance(chance);
                 var recipe = new EmiRecipe() {
                     public EmiRecipeCategory getCategory() { return null; }
-                    public ResourceLocation getId() { return ResourceLocation.parse("demo:diamond"); }
+                    public ResourceLocation getId() { return ResourceLocation.parse("toomanyrecipeviewers:/demo/press/diamond"); }
                     public List<EmiIngredient> getInputs() { return List.of(water); }
                     public List<EmiIngredient> getCatalysts() { return fabric ? List.of(tool) : List.of(); }
                     public List<EmiStack> getOutputs() { return List.of(output); }
@@ -42,8 +42,13 @@ public class EmiViewerTest {
                 try (var writer = new BufferedWriter(data)) {
                     new EmiViewer(fabric).display(bridge,category,writer,recipe);
                 }
+                bridge.types.put("demo:press/diamond","demo:press");
+                try (var writer = new BufferedWriter(new StringWriter())) {
+                    new EmiViewer(fabric).display(bridge,category,writer,recipe);
+                }
                 var row = JsonParser.parseString(data.toString()).getAsJsonObject();
                 var slots = row.getAsJsonArray("slots");
+                assertEquals(slots.toString(),bridge.viewerSlots.get("demo:press/diamond").toString());
                 assertEquals(250,slots.get(0).getAsJsonObject().get("amount").getAsInt());
                 assertEquals("catalyst",slots.get(1).getAsJsonObject().get("role").getAsString());
                 var result = slots.get(2).getAsJsonObject();

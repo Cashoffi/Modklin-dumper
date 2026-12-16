@@ -108,6 +108,12 @@ final class EmiViewer implements Job.Viewer {
             slots.add(row);
         }
         String original = Objects.toString(recipe.getId(),null);
+        // TMRV wraps a JEI registry name as /namespace/path via EmiUtil.subId.
+        String prefix = "toomanyrecipeviewers:/";
+        if (original != null && !bridge.types.containsKey(original) && original.startsWith(prefix)) {
+            String candidate = original.substring(prefix.length()).replaceFirst("/",":");
+            if (bridge.types.containsKey(candidate)) original = candidate;
+        }
         if (!bridge.types.containsKey(original)) {
             try {
                 var backing = recipe.getBackingRecipe();

@@ -20,7 +20,11 @@ import java.util.function.Consumer;
 final class Job {
     enum Provider { JEI, EMI, REI, NONE }
 
-    static Provider provider(boolean jei, boolean emi, boolean rei) {
+    static Provider provider(Set<String> ids, boolean fabric) {
+        // TMRV exposes JEI's API and lifecycle, but EMI owns the actual layouts.
+        boolean emi = ids.contains("emi");
+        boolean jei = ids.contains("jei") && !(emi && ids.contains("toomanyrecipeviewers"));
+        boolean rei = fabric && ids.contains("roughlyenoughitems");
         if (jei) return Provider.JEI;
         if (emi) return Provider.EMI;
         return rei ? Provider.REI : Provider.NONE;

@@ -30,9 +30,12 @@ abstract class JeiExport implements IModPlugin {
         return ResourceLocation.fromNamespaceAndPath("modklin_bridge","viewer");
     }
 
-    @Override public void onRuntimeUnavailable() { Job.viewer = null; }
+    @Override public void onRuntimeUnavailable() {
+        if (Job.provider(Job.mods.keySet(),false) == Job.Provider.JEI) Job.viewer = null;
+    }
 
     @Override public void onRuntimeAvailable(IJeiRuntime runtime) {
+        if (Job.provider(Job.mods.keySet(),false) != Job.Provider.JEI) return;
         Job.viewer = (bridge,out,backgrounds) -> {
             IRecipeManager manager = runtime.getRecipeManager();
             for (IRecipeCategory<?> category : manager.createRecipeCategoryLookup().get().toList()) {

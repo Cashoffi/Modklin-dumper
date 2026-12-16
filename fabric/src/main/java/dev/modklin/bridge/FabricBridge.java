@@ -27,8 +27,7 @@ public final class FabricBridge implements ClientModInitializer {
         HudRenderCallback.EVENT.register((pose,delta) -> Job.frame());
         // JEI installs its viewer in onRuntimeAvailable, possibly after this initializer.
         try {
-            switch (Job.provider(loader.isModLoaded("jei"), loader.isModLoaded("emi"),
-                    loader.isModLoaded("roughlyenoughitems"))) {
+            switch (Job.provider(Job.mods.keySet(),true)) {
                 case EMI -> Job.viewer = new EmiViewer(true);
                 case REI -> Job.viewer = new ReiViewer();
             }
