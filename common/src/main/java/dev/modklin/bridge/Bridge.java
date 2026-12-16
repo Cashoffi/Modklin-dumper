@@ -88,10 +88,17 @@ final class Bridge {
         return parts.toString();
     }
 
+    private JsonArray managerOutputs(JsonObject raw, JsonArray slots, boolean sync) {
+        boolean create = raw.get("type").getAsString().startsWith("create:");
+        boolean droplets = create && "fabric".equals(manifest.getAsJsonObject("loader").get("id").getAsString());
+        if (create) FluidAmounts.apply(raw,slots,droplets);
+        return RecipeOutputs.read(raw,slots,sync,droplets);
+    }
+
     void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots) throws IOException {
         String type = raw.get("type").getAsString();
         String line = JSON.toJson(obj("id",id,"source","recipe_manager","id_origin","registry",
-                "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",RecipeOutputs.read(raw,slots)));
+                "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",managerOutputs(raw,slots,false)));
         types.put(id,type);
         if (slots.size()>0) signatures.putIfAbsent(signature(slots),type);
         out.write(line);
@@ -119,7 +126,7 @@ final class Bridge {
                     JsonArray slots = viewerSlots.remove(row.get("id").getAsString());
                     if (slots != null) {
                         row.add("slots",slots);
-                        row.add("outputs",RecipeOutputs.read(row.getAsJsonObject("raw_json"),slots,true));
+                        row.add("outputs",managerOutputs(row.getAsJsonObject("raw_json"),slots,true));
                         line = JSON.toJson(row);
                     }
                 }

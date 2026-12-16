@@ -41,11 +41,11 @@ final class RecipeOutputs {
     }
 
     static JsonArray read(JsonObject raw, JsonArray slots) {
-        return read(raw,slots,false);
+        return read(raw,slots,false,false);
     }
 
     // The desktop importer also reads slot.chance when viewer order differs from pack order.
-    static JsonArray read(JsonObject raw, JsonArray slots, boolean syncSlots) {
+    static JsonArray read(JsonObject raw, JsonArray slots, boolean syncSlots, boolean droplets) {
         List<JsonElement> results = new ArrayList<>();
         collect(results,field(raw,"results","result","outputs","output"));
         collect(results,field(raw,"secondary_output"));
@@ -76,6 +76,8 @@ final class RecipeOutputs {
             }
             if (match != null) remaining.remove(match);
             JsonElement count = field(result,"count","amount");
+            if (droplets && "fluid".equals(kind) && FluidAmounts.isFluid(result))
+                count = new JsonPrimitive(FluidAmounts.millibuckets(result.get("amount").getAsLong()));
             if (count == null && match != null) count = match.get("count");
             double resolved = chance(result,raw,outputs.size(),match);
             if (syncSlots && match != null && (resolved != 1.0 || match.has("chance"))) match.addProperty("chance",resolved);

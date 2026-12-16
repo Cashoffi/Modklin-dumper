@@ -5,7 +5,7 @@ import net.minecraftforge.fluids.FluidStack;
 
 @JeiPlugin
 public final class JeiViewer extends JeiExport {
-    @Override Liquid liquid(Object value) {
+    @Override Liquid liquid(Object value, String category) {
         return value instanceof FluidStack stack && !stack.isEmpty()
                 ? new Liquid(stack.getFluid(),stack.getAmount()) : null;
     }

@@ -23,7 +23,7 @@ abstract class JeiExport implements IModPlugin {
         String id() { return Registry.FLUID.getKey(fluid).toString(); }
     }
 
-    abstract Liquid liquid(Object value);
+    abstract Liquid liquid(Object value, String category);
 
     @Override public ResourceLocation getPluginUid() {
         return new ResourceLocation("modklin_bridge","viewer");
@@ -57,7 +57,7 @@ abstract class JeiExport implements IModPlugin {
                 c.stations.add(Bridge.obj("kind","item","id",item));
                 if (c.row.get("icon_item").isJsonNull()) c.row.addProperty("icon_item",item);
             } else {
-                Liquid fluid = liquid(catalyst);
+                Liquid fluid = liquid(catalyst,id);
                 if (fluid != null) c.stations.add(Bridge.obj("kind","fluid","id",fluid.id()));
             }
         }
@@ -72,7 +72,7 @@ abstract class JeiExport implements IModPlugin {
                         .orElseThrow(() -> new IllegalStateException("Missing JEI layout"));
                 var view = layout.getRecipeSlotsView();
                 JsonArray slots = new JsonArray();
-                for (var slot : view.getSlotViews()) add(slots,slot);
+                for (var slot : view.getSlotViews()) add(slots,slot,id);
                 Runnable background = () -> {
                     var pose = new PoseStack();
                     if (bg == null) {
@@ -101,7 +101,7 @@ abstract class JeiExport implements IModPlugin {
         else bridge.partial("categories",id+": no drawable layout");
     }
 
-    private void add(JsonArray slots, IRecipeSlotView slot) {
+    private void add(JsonArray slots, IRecipeSlotView slot, String category) {
         if (slot.getRole() == RecipeIngredientRole.RENDER_ONLY) return;
         if (!(slot instanceof IRecipeSlotDrawable drawable))
             throw new IllegalStateException("JEI slot without geometry");
@@ -116,7 +116,7 @@ abstract class JeiExport implements IModPlugin {
                 entries.add(Snapshot.item(stack));
                 count = stack.getCount();
             } else {
-                Liquid fluid = liquid(value);
+                Liquid fluid = liquid(value,category);
                 if (fluid == null) continue;
                 kind = "fluid";
                 entries.add(fluid.id());

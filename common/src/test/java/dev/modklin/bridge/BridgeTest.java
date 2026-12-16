@@ -208,6 +208,46 @@ public class BridgeTest {
                 .get(0).getAsJsonObject().get("chance").getAsDouble(),0);
     }
 
+    @Test public void createFluidVolumesSurviveViewerMerge() throws IOException {
+        for (String loader : List.of("fabric","forge")) {
+            boolean fabric = loader.equals("fabric");
+            Bridge bridge = new Bridge(loader,"test",Map.of(),true);
+            JsonObject raw = obj("type","create:mixing","ingredients",List.of(
+                    obj("item","create:wheat_flour"),obj("fluid","minecraft:water","amount",fabric ? 81000 : 1000),
+                    obj("fluid","minecraft:lava","amount",fabric ? 8100 : 100)),
+                    "results",List.of(obj("fluid","create:tea","amount",fabric ? 27000 : 333)));
+            String original = raw.toString();
+            JsonArray display = new JsonArray();
+            display.add(Bridge.slot("fluid",true,0,0,0,18,18,List.of("minecraft:lava"),78));
+            display.add(Bridge.slot("fluid",true,1,20,0,18,18,List.of("minecraft:water"),753));
+            display.add(Bridge.slot("fluid",false,2,60,0,18,18,List.of("create:tea"),253));
+            Path file = temp.newFile().toPath();
+            try (BufferedWriter out = Files.newBufferedWriter(file)) {
+                bridge.manager(out,"create:test",raw,new JsonArray());
+                bridge.new Category("jei","create:mixing","Mixing",100,45)
+                        .display(out,"create:test",display);
+            }
+            bridge.applyLayouts(file);
+            JsonObject row = parse(Files.readString(file));
+            assertEquals(original,row.get("raw_json").toString());
+            JsonArray merged = row.getAsJsonArray("slots");
+            assertEquals(100,merged.get(0).getAsJsonObject().get("count").getAsInt());
+            assertEquals(1000,merged.get(1).getAsJsonObject().get("count").getAsInt());
+            assertEquals(333,merged.get(2).getAsJsonObject().get("count").getAsInt());
+            assertEquals(333,row.getAsJsonArray("outputs").get(0).getAsJsonObject().get("count").getAsInt());
+        }
+    }
+
+    @Test public void fabricFluidUnitsDependOnSource() {
+        assertEquals(1000,FluidAmounts.millibuckets(81000));
+        assertEquals(100,FluidAmounts.millibuckets(8100));
+        assertEquals(2,FluidAmounts.millibuckets(122));
+        assertEquals(1000,FluidAmounts.jeiFabric(61000,"create:automatic_brewing","0.5.1-i-build.1630"));
+        assertEquals(100,FluidAmounts.jeiFabric(6325,"create:compacting","0.5.1-i"));
+        assertEquals(100,FluidAmounts.jeiFabric(8100,"other:mixing","0.5.1-i"));
+        assertEquals(1000,FluidAmounts.jeiFabric(81000,"create:mixing",null));
+    }
+
     @Test public void chanceSources() {
         JsonObject raw = obj("result","demo:dust","chance",0.25,"secondary_output",obj("item","demo:seed"),
                 "secondaryChance",1.1);

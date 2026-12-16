@@ -111,7 +111,7 @@ final class ReiViewer implements Job.Viewer {
             entries.add(id);
             kind = stack.getValue() instanceof ItemStack ? "item" : "fluid";
             if (stack.getValue() instanceof ItemStack item) count = item.getCount();
-            if (stack.getValue() instanceof FluidStack fluid) count = (int)Math.max(1,fluid.getAmount()/81);
+            if (stack.getValue() instanceof FluidStack fluid) count = FluidAmounts.millibuckets(fluid.getAmount());
         }
         return layout.add(rect,mark,kind,entries,count,background);
     }
