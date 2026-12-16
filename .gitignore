@@ -1,6 +1,8 @@
 .gradle/
 build/
 run/
+fabric/logs/
+neoforge/logs/
 .idea/
 *.iml
 .vscode/

@@ -1,0 +1,42 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.150'
+}
+group = 'dev.modklin'
+jar { archiveClassifier = 'neoforge' }
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+neoForge {
+    version = '21.1.219'
+    runs { client { client() } }
+    mods { modklin_bridge { sourceSet sourceSets.main } }
+}
+
+repositories {
+    maven { url = 'https://maven.terraformersmc.com/releases'; content { includeGroup 'dev.emi' } }
+    maven { url = 'https://maven.blamejared.com'; content { includeGroup 'mezz.jei' } }
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly('dev.emi:emi-neoforge:1.1.24+1.21.1') { transitive = false }
+    compileOnly('mezz.jei:jei-1.21.1-neoforge:19.76.1.484') { transitive = false }
+}
+
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+test {
+    workingDir = layout.buildDirectory.get().asFile
+    classpath += sourceSets.main.compileClasspath.filter {
+        !it.name.startsWith('jei-') && !it.name.startsWith('emi-')
+    }
+}
+
+tasks.register('contractCheck', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    mainClass = 'dev.modklin.ContractCheck'
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    workingDir = layout.buildDirectory.get().asFile
+    enableAssertions = true
+}
+check.dependsOn contractCheck

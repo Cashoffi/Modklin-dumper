@@ -1,36 +1,19 @@
-plugins {
-    id 'java'
-    id 'net.neoforged.moddev' version '2.0.150'
+subprojects {
+    apply plugin: 'java'
+    group = 'dev.modklin'
+    version = '0.1.0+mc1.21.1'
+    java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+    repositories { mavenCentral() }
+    tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+    dependencies { testImplementation 'junit:junit:4.13.2' }
+    if (name != 'common') {
+        sourceSets.main.java.srcDirs rootProject.file('common/src/main/java'), rootProject.file('common/src/client/java')
+        sourceSets.test.java.srcDir rootProject.file('common/src/clientTest/java')
+        sourceSets.main.resources.srcDir rootProject.file('common/src/main/resources')
+        base.archivesName = 'modklin-bridge'
+    }
 }
-group = 'dev.modklin'
-version = '1.0.0'
-java.toolchain.languageVersion = JavaLanguageVersion.of(21)
-tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
-
-neoForge {
-    version = '21.1.219'
-    runs { client { client() } }
-    mods { modklin_bridge { sourceSet sourceSets.main } }
+project(':common') {
+    dependencies { implementation 'com.google.code.gson:gson:2.8.0' }
+    jar.enabled = false
 }
-
-repositories {
-    maven { url = 'https://maven.terraformersmc.com/releases'; content { includeGroup 'dev.emi' } }
-    maven { url = 'https://maven.blamejared.com'; content { includeGroup 'mezz.jei' } }
-    mavenCentral()
-}
-
-dependencies {
-    compileOnly('dev.emi:emi-neoforge:1.1.24+1.21.1') { transitive = false }
-    compileOnly('mezz.jei:jei-1.21.1-neoforge:19.76.1.484') { transitive = false }
-}
-
-sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
-
-tasks.register('contractCheck', JavaExec) {
-    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
-    mainClass = 'dev.modklin.ContractCheck'
-    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    workingDir = layout.buildDirectory.get().asFile
-    enableAssertions = true
-}
-check.dependsOn contractCheck

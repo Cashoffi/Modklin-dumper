@@ -1,0 +1,12 @@
+{
+  "modklin.usage": "Usage: /modklin dump | /modklin dump icons",
+  "modklin.start": "Exporting data for Modklin…",
+  "modklin.done": "Modklin export saved to %s",
+  "modklin.partial": "Modklin export saved to %s with incomplete data. See manifest.json.",
+  "modklin.failed": "Modklin export failed. See the game log.",
+  "modklin.busy": "A Modklin export is already running.",
+  "modklin.missing": "Run /modklin dump before /modklin dump icons.",
+  "modklin.icons.progress": "Processing icons: %s/%s",
+  "modklin.icons.done": "Icons saved: %s/%s",
+  "modklin.categories": "JEI categories: %s, backgrounds saved: %s"
+}

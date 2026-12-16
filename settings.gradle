@@ -1,7 +1,9 @@
 pluginManagement {
     repositories {
         maven { url = 'https://maven.neoforged.net/releases' }
+        maven { url = 'https://maven.fabricmc.net/' }
         gradlePluginPortal()
     }
 }
 rootProject.name = 'modklin_bridge'
+include 'common', 'neoforge', 'fabric'

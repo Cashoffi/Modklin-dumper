@@ -1,0 +1,273 @@
+package dev.modklin.bridge;
+
+import com.google.gson.*;
+import java.util.*;
+import java.io.*;
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+
+final class Bridge {
+    static final Gson JSON = new GsonBuilder().serializeNulls().disableHtmlEscaping().create();
+    static final String ITEM = "icons/items/<namespace>/<path>.png";
+    static final String FLUID = "icons/fluids/<namespace>/<path>.png";
+    final JsonObject manifest, caps;
+    final Map<String,String> types = new HashMap<>();
+    final Map<String,String> signatures = new HashMap<>();
+    final Map<String,JsonArray> viewerSlots = new HashMap<>();
+    private final Set<String> categoryIds = new HashSet<>();
+    final Set<String> displayIds = new HashSet<>();
+    final JsonArray categories = new JsonArray();
+
+    static JsonObject obj(Object... fields) {
+        JsonObject o = new JsonObject();
+        for (int i = 0; i < fields.length; i += 2) {
+            Object value = fields[i+1];
+            if (value instanceof Collection<?> values) value = new ArrayList<>(values);
+            o.add((String) fields[i], value instanceof JsonElement ? (JsonElement)value : JSON.toJsonTree(value));
+        }
+        return o;
+    }
+
+    Bridge(String loader, String version, Map<String,String> mods, boolean integrated) {
+        caps = new JsonObject();
+        for (String section : Arrays.asList("registries","names","creative_tabs","recipes","loot_tables","tags")) {
+            boolean lines = section.equals("recipes") || section.equals("loot_tables");
+            caps.add(section, obj("status","complete","file",section + (lines ? ".ndjson" : ".json")));
+        }
+        caps.add("categories", obj("status","unavailable"));
+        JsonArray list = new JsonArray();
+        new TreeMap<>(mods).forEach((id,v) -> list.add(obj("id",id,"version",v)));
+        manifest = obj("bridge_schema_version",1,"mc_version","1.21.1","dump_id",UUID.randomUUID().toString(),
+                "side", integrated ? "integrated_server" : "client","tag_system","registry_tags",
+                "loader",obj("id",loader,"version",version),"mods",list,"capabilities",caps);
+        resetIcons();
+    }
+
+    Bridge(JsonObject old, String loader) throws IOException {
+        if (!"1.21.1".equals(old.get("mc_version").getAsString()) || old.get("bridge_schema_version").getAsInt()!=1
+                || !loader.equals(old.getAsJsonObject("loader").get("id").getAsString())) throw new IOException("Wrong dump");
+        manifest = old;
+        caps = old.getAsJsonObject("capabilities");
+        resetIcons();
+    }
+
+    private void resetIcons() {
+        caps.add("icons",obj("status","complete","size",64,"origin","top_left","item_pattern",ITEM,"fluid_pattern",FLUID));
+    }
+
+    static String icon(String kind, String id) {
+        if (!id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw new IllegalArgumentException(id);
+        String[] parts = id.split(":");
+        for (String part : id.split("[:/]",-1))
+            if (part.isEmpty() || part.endsWith(".")) throw new IllegalArgumentException(id);
+        return (kind.equals("fluid") ? FLUID : ITEM).replace("<namespace>",parts[0]).replace("<path>",parts[1]);
+    }
+
+    void partial(String section, String reason) {
+        JsonObject cap = caps.getAsJsonObject(section);
+        cap.addProperty("status","partial");
+        if (!cap.has("reason")) cap.addProperty("reason",reason);
+    }
+
+    static JsonObject slot(String kind, boolean input, int index, int x, int y, int w, int h,
+                           List<String> entries, int count) {
+        JsonObject slot = obj("kind",kind,"role",input ? "input" : "output","index",index,
+                "x",x,"y",y,"width",w,"height",h,"entries",entries,"count",count);
+        if ("fluid".equals(kind)) slot.addProperty("amount",count);
+        return slot;
+    }
+
+    static String signature(JsonArray slots) {
+        List<String> parts = new ArrayList<>();
+        for (JsonElement e : slots) {
+            JsonObject s = e.getAsJsonObject();
+            List<String> ids = new ArrayList<>();
+            for (JsonElement id : s.getAsJsonArray("entries")) ids.add(id.getAsString());
+            Collections.sort(ids);
+            if (ids.isEmpty()) continue;
+            parts.add(s.get("kind").toString()+s.get("role")+s.get("count")+ids);
+        }
+        Collections.sort(parts);
+        return parts.toString();
+    }
+
+    private JsonArray managerOutputs(JsonObject raw, JsonArray slots, boolean sync) {
+        boolean create = raw.get("type").getAsString().startsWith("create:");
+        boolean droplets = create && "fabric".equals(manifest.getAsJsonObject("loader").get("id").getAsString());
+        if (create) FluidAmounts.apply(raw,slots,droplets);
+        return RecipeOutputs.read(raw,slots,sync,droplets);
+    }
+
+    void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots) throws IOException {
+        String type = raw.get("type").getAsString();
+        String line = JSON.toJson(obj("id",id,"source","recipe_manager","id_origin","registry",
+                "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",managerOutputs(raw,slots,false)));
+        types.put(id,type);
+        if (slots.size()>0) signatures.putIfAbsent(signature(slots),type);
+        out.write(line);
+        out.newLine();
+    }
+
+    void error(BufferedWriter out, String id, Throwable e) throws IOException {
+        partial("recipes",id + ": " + e);
+        out.write(obj("id",id,"status","error","encoding_error",e.toString()).toString());
+        out.newLine();
+    }
+
+    // Keep the RecipeManager id and pack JSON. A machine layout may also expose
+    // tanks, secondary outputs or amounts that Recipe.getIngredients omits.
+    void applyLayouts(Path file) throws IOException {
+        // Categories are discovered in viewer order. Resolve aliases only once
+        // all native stations are known, including ones registered last.
+        for (JsonElement element : categories) {
+            JsonObject category = element.getAsJsonObject();
+            String id = category.get("id").getAsString();
+            JsonArray links = category.getAsJsonArray("recipe_types");
+            for (int i = links.size() - 1; i >= 0; i--) {
+                String type = links.get(i).getAsString();
+                if (!id.equals(type) && categoryIds.contains(type)) links.remove(i);
+            }
+        }
+        if (viewerSlots.isEmpty()) return;
+        Path updated = file.resolveSibling("recipes.tmp");
+        try (BufferedReader in = Files.newBufferedReader(file);
+             BufferedWriter out = Files.newBufferedWriter(updated)) {
+            String line;
+            JsonParser parser = new JsonParser();
+            while ((line = in.readLine()) != null) {
+                JsonObject row = parser.parse(line).getAsJsonObject();
+                if (row.has("recipe_type")) {
+                    JsonArray slots = viewerSlots.remove(row.get("id").getAsString());
+                    if (slots != null) {
+                        row.add("slots",slots);
+                        row.add("outputs",managerOutputs(row.getAsJsonObject("raw_json"),slots,true));
+                        line = JSON.toJson(row);
+                    }
+                }
+                out.write(line);
+                out.newLine();
+            }
+        }
+        Files.move(updated,file,StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    final class Category {
+        final String id, source;
+        final JsonArray recipeTypes = new JsonArray(), stations = new JsonArray();
+        final JsonObject row;
+        Runnable draw;
+
+        Category(String source, String id, String title, int w, int h) {
+            this.source = source;
+            this.id = id;
+            categoryIds.add(id);
+            row = obj("id",id,"title",title,"width",w,"height",h,"recipe_types",recipeTypes,
+                    "workstations",stations,"icon_item",null,"slots",new JsonArray(),"background_png",null);
+            link(id);
+            if (id.equals("minecraft:crafting") || id.equals("minecraft:plugins/crafting")) {
+                link("minecraft:crafting_shaped");
+                link("minecraft:crafting_shapeless");
+            }
+            categories.add(row);
+        }
+
+        void link(String type) {
+            JsonPrimitive key = new JsonPrimitive(type);
+            if (!recipeTypes.contains(key)) recipeTypes.add(key);
+        }
+
+        void display(BufferedWriter out, String original, JsonArray slots) throws IOException {
+            display(out,original,slots,null);
+        }
+
+        private boolean cooking() {
+            return switch (id) {
+                case "minecraft:furnace", "minecraft:smelting", "minecraft:blasting",
+                     "minecraft:smoking", "minecraft:campfire", "minecraft:campfire_cooking",
+                     "minecraft:plugins/smelting", "minecraft:plugins/blasting",
+                     "minecraft:plugins/smoking", "minecraft:plugins/campfire_cooking" -> true;
+                default -> false;
+            };
+        }
+
+        private boolean singleOutput(JsonArray slots) {
+            int outputs = 0;
+            for (JsonElement slot : slots)
+                if ("output".equals(slot.getAsJsonObject().get("role").getAsString())) outputs++;
+            return outputs == 1 && slots.size() > 1;
+        }
+
+        private boolean betterTemplate(JsonArray slots) {
+            JsonArray current = row.getAsJsonArray("slots");
+            if (slots.size() == 0) return false;
+            if (cooking()) {
+                // JEI's wet sponge + bucket display has two offset result frames.
+                // Keep it only as a fallback until a normal cooking display is available.
+                if (current.size() > 0 && (singleOutput(current) || !singleOutput(slots))) return false;
+            } else if (slots.size() <= current.size() || (!source.equals("jei") && current.size() > 0)) {
+                return false;
+            }
+            if (!source.equals("jei")) return true;
+            // Bridge readers may fill missing template positions from the recipe.
+            // Prefer a complete layout, including empty cells, from a single display.
+            for (int i = 0; i < slots.size(); i++) {
+                JsonObject a = slots.get(i).getAsJsonObject();
+                for (int j = 0; j < i; j++) {
+                    JsonObject b = slots.get(j).getAsJsonObject();
+                    if (Math.abs(a.get("x").getAsLong() - b.get("x").getAsLong()) < 18
+                            && Math.abs(a.get("y").getAsLong() - b.get("y").getAsLong()) < 18)
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        void display(BufferedWriter out, String original, JsonArray slots, Runnable background) throws IOException {
+            if (betterTemplate(slots)) {
+                JsonArray template = new JsonArray();
+                for (JsonElement e : slots) {
+                    JsonObject pos = new JsonObject();
+                    e.getAsJsonObject().entrySet().forEach(p -> {
+                        if (!p.getKey().equals("entries") && !p.getKey().equals("count") && !p.getKey().equals("chance") && !p.getKey().equals("amount")) pos.add(p.getKey(),p.getValue());
+                    });
+                    template.add(pos);
+                }
+                row.add("slots",template);
+                if (background != null) draw = background;
+            }
+            JsonArray inputs = new JsonArray(), outputs = new JsonArray();
+            for (JsonElement e : slots) {
+                JsonObject s = e.getAsJsonObject();
+                if (s.getAsJsonArray("entries").size()==0) continue;
+                JsonArray target = s.get("role").getAsString().equals("input") ? inputs : outputs;
+                target.add(obj("kind",s.get("kind"),"entries",s.get("entries"),"count",s.get("count")));
+            }
+            if (types.containsKey(original)) {
+                String type = types.get(original);
+                link(type);
+                // A missing compat tag can leave the native input slot empty.
+                // Its output still has a precise position on this background.
+                if (outputs.size()>0) {
+                    if (id.equals(type)) viewerSlots.put(original,slots);
+                    else if (inputs.size()>0) viewerSlots.putIfAbsent(original,slots);
+                }
+                return;
+            }
+            if (inputs.size()==0 || outputs.size()==0) throw new IllegalArgumentException("Incomplete display");
+            String key = signature(slots);
+            if ((original == null || id.equals("minecraft:crafting")) && signatures.containsKey(key)) {
+                link(signatures.get(key));
+                return;
+            }
+            link(id);
+            String synthetic = "modklin_bridge:"+source+"/"+UUID.nameUUIDFromBytes(
+                    (id+key+original).getBytes(StandardCharsets.UTF_8));
+            if (!displayIds.add(synthetic)) return;
+            JsonObject raw = obj("type",id,"ingredients",inputs,"results",outputs);
+            out.write(JSON.toJson(obj("id",synthetic,"source",source,"category_id",id,
+                    "id_origin","synthetic","recipe_type",id,"slots",slots,
+                    "raw_json",raw,"outputs",RecipeOutputs.read(raw,slots))));
+            out.newLine();
+        }
+    }
+}
