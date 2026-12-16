@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "modklin_bridge",
+  "version": "0.1.0+mc1.18.2",
+  "name": "Modklin Bridge",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.modklin.bridge.FabricBridge"] },
+  "depends": { "fabricloader": ">=0.12.0", "fabric": "*", "minecraft": "1.18.2", "java": ">=17" },
+  "suggests": { "roughlyenoughitems": "8.x" }
+}

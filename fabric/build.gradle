@@ -1,0 +1,15 @@
+plugins { id 'fabric-loom' version '1.10.5' }
+repositories {
+    maven { url = 'https://maven.architectury.dev/'; content { includeGroup 'dev.architectury' } }
+    maven { url = 'https://maven.shedaniel.me/'; content { includeGroup 'me.shedaniel'; includeGroup 'me.shedaniel.cloth' } } }
+dependencies {
+    minecraft 'com.mojang:minecraft:1.18.2'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.16.14'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.77.0+1.18.2'
+    compileOnly('me.shedaniel.cloth:basic-math:0.5.1') { transitive = false }
+    testImplementation('me.shedaniel.cloth:basic-math:0.5.1') { transitive = false }
+    modCompileOnly('dev.architectury:architectury-fabric:4.5.75') { transitive = false }
+    modCompileOnly('me.shedaniel:RoughlyEnoughItems-api:8.4.737') { transitive = false }
+}
+remapJar { archiveClassifier = 'fabric' }
