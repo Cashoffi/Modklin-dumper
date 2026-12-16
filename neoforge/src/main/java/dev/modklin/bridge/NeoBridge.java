@@ -15,6 +15,10 @@ public final class NeoBridge {
         Job.loader = "neoforge";
         ModList.get().getMods().forEach(m -> Job.mods.put(m.getModId(),m.getVersion().toString()));
         Job.version = Job.mods.get(Job.loader);
+        if (Job.provider(Job.mods.containsKey("jei"), Job.mods.containsKey("emi"), false) == Job.Provider.EMI) {
+            try { Job.viewer = new EmiViewer(false); }
+            catch (LinkageError e) { org.apache.logging.log4j.LogManager.getLogger("Modklin").warn("EMI unavailable",e); }
+        }
         Job.fluidRenderer = fluid -> {
             var stack = new FluidStack(fluid,1000);
             var client = IClientFluidTypeExtensions.of(fluid);

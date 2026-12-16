@@ -197,6 +197,11 @@ final class Bridge {
             return outputs == 1 && slots.size() > 1;
         }
 
+        private boolean overlaps(JsonObject a, JsonObject b, String axis, String size) {
+            long delta = a.get(axis).getAsLong() - b.get(axis).getAsLong();
+            return delta < b.get(size).getAsLong() && -delta < a.get(size).getAsLong();
+        }
+
         private boolean betterTemplate(JsonArray slots) {
             JsonArray current = row.getAsJsonArray("slots");
             if (slots.size() == 0) return false;
@@ -204,16 +209,20 @@ final class Bridge {
                 // JEI's wet sponge + bucket display has two offset result frames.
                 // Keep it only as a fallback until a normal cooking display is available.
                 if (current.size() > 0 && (singleOutput(current) || !singleOutput(slots))) return false;
-            } else if (slots.size() <= current.size() || (!source.equals("jei") && current.size() > 0)) {
+            } else if (slots.size() <= current.size() || (source.equals("rei") && current.size() > 0)) {
                 return false;
             }
-            if (!source.equals("jei")) return true;
+            if (source.equals("rei")) return true;
             // Bridge readers may fill missing template positions from the recipe.
             // Prefer a complete layout, including empty cells, from a single display.
             for (int i = 0; i < slots.size(); i++) {
                 JsonObject a = slots.get(i).getAsJsonObject();
                 for (int j = 0; j < i; j++) {
                     JsonObject b = slots.get(j).getAsJsonObject();
+                    if (source.equals("emi")) {
+                        if (overlaps(a,b,"x","width") && overlaps(a,b,"y","height")) return false;
+                        continue;
+                    }
                     if (Math.abs(a.get("x").getAsLong() - b.get("x").getAsLong()) < 18
                             && Math.abs(a.get("y").getAsLong() - b.get("y").getAsLong()) < 18)
                         return false;
@@ -223,7 +232,14 @@ final class Bridge {
         }
 
         void display(BufferedWriter out, String original, JsonArray slots, Runnable background) throws IOException {
-            if (betterTemplate(slots)) {
+            display(out,original,slots,background,row.get("width").getAsInt(),row.get("height").getAsInt());
+        }
+
+        void display(BufferedWriter out, String original, JsonArray slots, Runnable background,
+                     int width, int height) throws IOException {
+            if (betterTemplate(slots) || (source.equals("emi") && draw == null && slots.size() == 0)) {
+                row.addProperty("width",width);
+                row.addProperty("height",height);
                 JsonArray template = new JsonArray();
                 for (JsonElement e : slots) {
                     JsonObject pos = new JsonObject();
@@ -239,7 +255,7 @@ final class Bridge {
             for (JsonElement e : slots) {
                 JsonObject s = e.getAsJsonObject();
                 if (s.getAsJsonArray("entries").size()==0) continue;
-                JsonArray target = s.get("role").getAsString().equals("input") ? inputs : outputs;
+                JsonArray target = s.get("role").getAsString().equals("output") ? outputs : inputs;
                 target.add(obj("kind",s.get("kind"),"entries",s.get("entries"),"count",s.get("count")));
             }
             if (types.containsKey(original)) {
@@ -253,6 +269,8 @@ final class Bridge {
                 }
                 return;
             }
+            // EMI also lists informational cards (e.g. fuel burn times) without products.
+            if (source.equals("emi") && outputs.size()==0) return;
             if (inputs.size()==0 || outputs.size()==0) throw new IllegalArgumentException("Incomplete display");
             String key = signature(slots);
             if ((original == null || id.equals("minecraft:crafting")) && signatures.containsKey(key)) {

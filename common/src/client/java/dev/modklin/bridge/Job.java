@@ -18,6 +18,14 @@ import java.util.concurrent.*;
 import java.util.function.Consumer;
 
 final class Job {
+    enum Provider { JEI, EMI, REI, NONE }
+
+    static Provider provider(boolean jei, boolean emi, boolean rei) {
+        if (jei) return Provider.JEI;
+        if (emi) return Provider.EMI;
+        return rei ? Provider.REI : Provider.NONE;
+    }
+
     interface Viewer {
         void collect(Bridge bridge, BufferedWriter out, List<Bridge.Category> backgrounds) throws IOException;
     }

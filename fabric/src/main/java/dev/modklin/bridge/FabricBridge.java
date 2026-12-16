@@ -11,13 +11,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 
 public final class FabricBridge implements ClientModInitializer {
-    enum Provider { JEI, REI, NONE }
-
-    static Provider provider(boolean jei, boolean rei) {
-        if (jei) return Provider.JEI;
-        return rei ? Provider.REI : Provider.NONE;
-    }
-
     @Override public void onInitializeClient() {
         FabricLoader loader = FabricLoader.getInstance();
         Job.loader = "fabric";
@@ -33,9 +26,14 @@ public final class FabricBridge implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(Job.command(ClientCommandManager.literal("modklin"))));
         HudRenderCallback.EVENT.register((pose,delta) -> Job.frame());
         // JEI installs its viewer in onRuntimeAvailable, possibly after this initializer.
-        if (provider(loader.isModLoaded("jei"),loader.isModLoaded("roughlyenoughitems")) == Provider.REI) {
-            try { Job.viewer = new ReiViewer(); }
-            catch (LinkageError e) { org.apache.logging.log4j.LogManager.getLogger("Modklin").warn("REI unavailable",e); }
+        try {
+            switch (Job.provider(loader.isModLoaded("jei"), loader.isModLoaded("emi"),
+                    loader.isModLoaded("roughlyenoughitems"))) {
+                case EMI -> Job.viewer = new EmiViewer(true);
+                case REI -> Job.viewer = new ReiViewer();
+            }
+        } catch (LinkageError e) {
+            org.apache.logging.log4j.LogManager.getLogger("Modklin").warn("Viewer unavailable",e);
         }
     }
 }

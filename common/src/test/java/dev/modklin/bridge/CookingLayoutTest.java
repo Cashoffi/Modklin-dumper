@@ -9,7 +9,7 @@ import static org.junit.Assert.*;
 
 public class CookingLayoutTest {
     @Test public void cookingBackgroundMatchesSingleOutputRegardlessOfRecipeOrder() throws IOException {
-        for (String viewer : List.of("jei", "rei")) {
+        for (String viewer : List.of("jei", "emi", "rei")) {
             for (boolean specialFirst : List.of(true, false)) {
                 check(viewer, specialFirst, "furnace", "smelting", 116, 54, 94, 18);
                 check(viewer, specialFirst, "smelting", "smelting", 82, 54, 60, 18);

@@ -102,6 +102,10 @@ public class BridgeTest {
     }
 
     @Test public void nativeMillingLayoutWinsEvenWithEmptyCompatTag() throws IOException {
+        for (String viewer : List.of("jei","emi")) checkMilling(viewer);
+    }
+
+    private void checkMilling(String viewer) throws IOException {
         for (boolean nativeFirst : List.of(false,true)) {
             for (boolean empty : List.of(false,true)) {
                 Bridge bridge = new Bridge("fabric","test",Map.of(),true);
@@ -124,7 +128,7 @@ public class BridgeTest {
                     bridge.manager(out,id,raw,fallback);
                     for (boolean nativeStation : List.of(nativeFirst,!nativeFirst)) {
                         String station = nativeStation ? type : "create:crushing";
-                        bridge.new Category("jei",station,station,177,nativeStation ? 53 : 100)
+                        bridge.new Category(viewer,station,station,177,nativeStation ? 53 : 100)
                                 .display(out,id,nativeStation ? mill : crusher);
                     }
                 }
@@ -276,7 +280,7 @@ public class BridgeTest {
     }
 
     @Test public void createChancesFollowOutputsWhenViewerReordersThem() throws IOException {
-        for (String viewer : List.of("jei","rei")) {
+        for (String viewer : List.of("jei","emi","rei")) {
             Bridge bridge = new Bridge("fabric","test",Map.of(),true);
             JsonObject raw = obj("type","create:milling","results",List.of(
                     obj("item","demo:flour","chance",1.0),obj("item","demo:seed","chance",0.25)));
