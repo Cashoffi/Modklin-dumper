@@ -1,10 +1,10 @@
 package dev.modklin.bridge;
 
-import com.google.gson.JsonArray;
 import com.mojang.blaze3d.vertex.PoseStack;
 import me.shedaniel.math.Rectangle;
 import me.shedaniel.rei.api.*;
 import me.shedaniel.rei.api.widgets.Slot;
+import me.shedaniel.rei.api.widgets.Widgets;
 import me.shedaniel.rei.gui.widget.Widget;
 import net.minecraft.core.Registry;
 import java.io.*;
@@ -54,31 +54,32 @@ final class ReiViewer implements Job.Viewer {
                     if (c.draw!=null && bridge.types.get(original).startsWith("minecraft:")) continue;
                 }
                 int w = category.getDisplayWidth(display);
-                List<Widget> widgets = category.setupDisplay(display,new Rectangle(0,0,w,h));
-                JsonArray slots = new JsonArray();
-                boolean hasInput = false, hasOutput = false;
+                Rectangle bounds = new Rectangle(0,0,w,h);
+                List<Widget> widgets = category.setupDisplay(display,bounds);
+                ReiLayout layout = new ReiLayout(bounds,id);
                 for (Widget widget : widgets) if (widget instanceof Slot) {
                     Slot slot = (Slot)widget;
-                    byte mark = slot.getNoticeMark();
-                    if (mark==0 || slot.getEntries().isEmpty()) continue;
-                    int before = slots.size();
-                    add(slots,slot.getEntries(),mark==1,slot.getBounds());
-                    if (slots.size()>before) {
-                        if (mark==1) hasInput = true;
-                        else hasOutput = true;
-                    }
+                    if (slot.getNoticeMark() == 0) continue;
+                    add(layout,slot.getEntries(),slot.getNoticeMark(),slot.getBounds(),slot.isBackgroundEnabled());
                 }
-                if (!hasInput) fallback(slots,display.getInputEntries(),true,w);
-                if (!hasOutput) fallback(slots,display.getResultingEntries(),false,w);
+                boolean hasInput = layout.has("input"), hasOutput = layout.has("output");
+                if (!hasInput) fallback(layout,display.getInputEntries(),true,bounds);
+                if (!hasOutput) fallback(layout,display.getResultingEntries(),false,bounds);
                 if (!hasInput || !hasOutput) bridge.partial("categories",id+": estimated slot positions");
-                c.display(out,original,slots);
+                c.display(out,original,layout.slots());
                 if (c.draw==null) {
-                    c.row.addProperty("width",w);
+                    c.row.addProperty("width",bounds.width);
+                    c.row.addProperty("height",bounds.height);
                     c.draw = () -> {
+                        // Capture already maps logical pixels to the 2x framebuffer.
                         PoseStack pose = new PoseStack();
+                        pose.translate(-bounds.x,-bounds.y,0);
                         for (Widget widget : widgets) {
                             if (!(widget instanceof Slot)) widget.render(pose,-100,-100,0);
                         }
+                        // Render only the frames. REI draws large output bases separately.
+                        for (Rectangle frame : layout.backgrounds())
+                            Widgets.createSlotBase(frame).render(pose,-100,-100,0);
                     };
                     backgrounds.add(c);
                 }
@@ -86,17 +87,18 @@ final class ReiViewer implements Job.Viewer {
         }
     }
 
-    private void fallback(JsonArray slots,List<List<EntryStack>> groups,boolean input,int width) {
+    private void fallback(ReiLayout layout,List<List<EntryStack>> groups,boolean input,Rectangle bounds) {
         int n = 0;
         for (List<EntryStack> group : groups) {
-            add(slots,group,input,new Rectangle((input ? 2 : width-38)+n%2*18,2+n/2*18,18,18));
+            add(layout,group,input ? 1 : 2,new Rectangle(bounds.x+(input ? 2 : bounds.width-38)+n%2*18,
+                    bounds.y+2+n/2*18,18,18),true);
             n++;
         }
     }
 
-    private void add(JsonArray slots,List<EntryStack> group,boolean input,Rectangle bounds) {
+    private void add(ReiLayout layout,List<EntryStack> group,int mark,Rectangle rect,boolean background) {
         List<String> entries = new ArrayList<>();
-        String kind = null;
+        String kind = "item";
         int count = 1;
         for (EntryStack stack : group) {
             String id = key(stack);
@@ -105,7 +107,6 @@ final class ReiViewer implements Job.Viewer {
             kind = stack.getType()==EntryStack.Type.ITEM ? "item" : "fluid";
             count = Math.max(1,stack.getAmount());
         }
-        if (!entries.isEmpty()) slots.add(Bridge.slot(kind,input,slots.size(),bounds.x,bounds.y,
-                bounds.width,bounds.height,entries,count));
+        layout.add(rect,mark,kind,entries,count,background);
     }
 }
