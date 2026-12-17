@@ -1,9 +1,12 @@
 [{
   "modid": "modklin_bridge",
-  "name": "Modklin Bridge",
-  "description": "Client-side Bridge v1 export for Modklin.",
+  "name": "Modklin Dumper",
+  "description": "Export recipes, tags and item icons from your Minecraft pack to Modklin. GPL-3.0. Issues: https://github.com/Cashoffi/Modklin-dumper/issues",
   "version": "0.1.0",
   "mcversion": "1.12.2",
   "url": "https://github.com/Cashoffi/Modklin-dumper",
-  "authorList": ["Modklin"]
+  "authorList": ["Cashoffi"],
+  "logoFile": "assets/modklin_bridge/icon.png",
+  "license": "GPL-3.0",
+  "issueTrackerURL": "https://github.com/Cashoffi/Modklin-dumper/issues"
 }]
