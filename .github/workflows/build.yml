@@ -1,0 +1,49 @@
+name: Build a Minecraft version
+on:
+  workflow_call:
+    inputs:
+      minecraft:
+        type: string
+        required: true
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build · Minecraft ${{ inputs.minecraft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/heads/{0}', inputs.minecraft) }}
+          path: mod
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'push' && 'refs/heads/main' || github.sha }}
+          path: tools
+          sparse-checkout: .github
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        if: inputs.minecraft == '1.12.2' || inputs.minecraft == '1.16.5'
+        with:
+          distribution: temurin
+          java-version: '8'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ contains(fromJSON('["1.16.5","1.21.1"]'), inputs.minecraft) && '21' || '17' }}
+      - name: Compile, test and package
+        working-directory: mod
+        run: bash gradlew --no-daemon clean build
+      - name: Check JARs and prepare bilingual notes
+        env:
+          MC: ${{ inputs.minecraft }}
+        run: python3 tools/.github/package.py mod "$MC" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Modklin-Dumper-mc${{ inputs.minecraft }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

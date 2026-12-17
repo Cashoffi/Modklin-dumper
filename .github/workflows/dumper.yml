@@ -1,0 +1,89 @@
+name: Modklin Dumper
+run-name: Modklin Dumper · ${{ inputs.minecraft || github.ref_name }} · ${{ inputs.mode || 'build' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      minecraft:
+        description: Minecraft version
+        type: choice
+        options: [all, '1.21.1', '1.20.1', '1.19.2', '1.18.2', '1.16.5', '1.12.2']
+        default: all
+        required: true
+      mode:
+        description: Build artifacts, create drafts or publish new releases
+        type: choice
+        options: [build, draft, publish]
+        default: build
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.pick.outputs.versions }}
+    steps:
+      - id: pick
+        env:
+          REQUEST: ${{ inputs.minecraft || github.ref_name }}
+        run: |
+          case "$REQUEST" in
+            all) versions='["1.21.1","1.20.1","1.19.2","1.18.2","1.16.5","1.12.2"]' ;;
+            1.21.1|1.20.1|1.19.2|1.18.2|1.16.5|1.12.2) versions="[\"$REQUEST\"]" ;;
+            *) exit 1 ;;
+          esac
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: select
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ${{ fromJSON(needs.select.outputs.versions) }}
+    uses: ./.github/workflows/build.yml
+    with:
+      minecraft: ${{ matrix.mc }}
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.mode == 'draft' || inputs.mode == 'publish')
+    needs: [select, build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ${{ fromJSON(needs.select.outputs.versions) }}
+    concurrency: release-mc${{ matrix.mc }}
+    name: Release · Minecraft ${{ matrix.mc }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Modklin-Dumper-mc${{ matrix.mc }}
+          path: dist
+      - name: Create a release for the exact build commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MODE: ${{ inputs.mode }}
+          MC: ${{ matrix.mc }}
+        run: |
+          set -euo pipefail
+          version=$(cat dist/version.txt)
+          sha=$(cat dist/commit.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]
+          tag="mc${MC}-v${version}"
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs"; then
+            echo "::error::Tag $tag already exists. Bump the mod version before publishing again."
+            exit 1
+          fi
+          args=()
+          if [[ "$MODE" == draft ]]; then args+=(--draft); fi
+          gh release create "$tag" dist/*.jar dist/SHA256SUMS.txt \
+            --target "$sha" --title "Modklin Dumper $version · Minecraft $MC" \
+            --notes-file dist/notes.md "${args[@]}"
