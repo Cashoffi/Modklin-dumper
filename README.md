@@ -1,274 +1,33 @@
-# Modklin Bridge для Minecraft 1.21.1
+# ![Modklin](common/src/main/resources/assets/modklin_bridge/icon.png) Modklin Dumper · Minecraft 1.21.1
 
-Клиентский мод выгружает данные открытого мира в `.modklin/dump/` в каталоге игры. Для полного снимка откройте одиночный мир с нужным набором модов и датапаков.
+**English** · [Русский](README.ru.md) · [Releases](https://github.com/Cashoffi/Modklin-dumper/releases) · [Other versions](https://github.com/Cashoffi/Modklin-dumper#choose-a-build) · [Report a problem](https://github.com/Cashoffi/Modklin-dumper/issues)
 
-## Совместимость и установка
+**For [Modklin](https://github.com/Cashoffi/Modklin) users.** This client mod takes a snapshot of the recipes, tags and icons in your Minecraft **1.21.1** instance. Open that instance in the desktop editor to see what your pack actually loaded.
 
-| Minecraft | Загрузчик сборки | Обязательные зависимости | Опциональный просмотрщик |
+## Choose one JAR
+
+Use Java **21** and match the last part of the filename to your loader. The table lists build dependencies. In-game coverage depends on the pack.
+
+| Loader | File ending | Fabric API | Optional recipe viewer |
 | --- | --- | --- | --- |
-| 1.21.1 | NeoForge 21.1.219 | Java 21 | JEI 19.76.1.484 или EMI 1.1.24 |
-| 1.21.1 | Fabric Loader 0.16.14 | Java 21, Fabric API 0.116.6+1.21.1 | JEI 19.21.0.247, EMI 1.1.24 или REI 16.0.799 с зависимостями |
+| NeoForge 21.1.219 | `-neoforge.jar` | — | JEI 19 / EMI 1.1 |
+| Fabric Loader 0.16.14 | `-fabric.jar` | 0.116.6+1.21.1 | JEI 19 / EMI 1.1 / REI 16 |
 
-Поместите в `mods` только JAR своего загрузчика. Версии в таблице указывают зависимости сборки. Без просмотрщика остаются доступны реестры, переводы, вкладки, теги, рецепты RecipeManager, таблицы добычи и иконки. Статус категорий будет `unavailable`.
+The viewer adds machine layouts and backgrounds. You can export basic game data without one. Use `/modklin dump` for Bridge v1. NeoForge also provides `/modklin legacy` for older schema v2 projects. Back up your snapshot before switching formats.
 
-Для Bridge v1 на NeoForge порядок выбора — JEI → EMI, на Fabric — JEI → EMI → REI. EMI работает самостоятельно. Если установлен TooManyRecipeViewers (TMRV), его мод `jei` предоставляет API совместимости. При такой конфигурации дампер выбирает EMI и сопоставляет `toomanyrecipeviewers:/create/milling/charcoal` с `create:milling/charcoal` в RecipeManager. На Fabric JEI загружает плагин через `jei_mod_plugin`. Для выгрузки фонов и названий станций после установки просмотрщика выполните полный `/modklin dump`. В `categories.json` проверьте типы верстака и категории установленных модов, например Create.
+## From Minecraft to Modklin
 
-## Команды
+1. Place one matching JAR in the instance’s `mods` folder. Install Fabric API if you use Fabric.
+2. Open a single-player world in the pack. Back up any snapshot you want to keep. A full export replaces `.modklin/dump/` in the game folder.
+3. Enter `/modklin dump` in chat and keep the world open until the completion message appears.
+4. Open the same instance in Modklin. After changing mods or recipes, repeat the full export.
 
-Перед первой выгрузкой перенесите нужный старый снимок schema v2 из `.modklin/dump/` в отдельную папку. Полный дамп заменяет содержимое этого каталога. Для экспорта schema v2 на NeoForge используйте `/modklin legacy` (см. ниже).
+**Changed a resource pack?** Run `/modklin dump icons` after the first snapshot to redraw only the icons.
 
-- `/modklin dump` собирает новый снимок и повторно использует готовые PNG иконок. Дождитесь сообщения о завершении, оставив мир открытым и интерфейс видимым.
-- `/modklin dump icons` заново рисует иконки по реестрам предыдущего снимка. Остальные секции сохраняются. Используйте после смены ресурспака.
-- При сообщении о неполном дампе проверьте `capabilities` в манифесте и строки `encoding_error` в файле рецептов.
+**Missing data?** Check `capabilities` in `.modklin/dump/manifest.json`. If machine categories are missing, check the viewer version above and run a full export again.
 
-## Bridge v1
+## Build from source
 
-| Файл | Данные |
-| --- | --- |
-| `manifest.json` | Версия схемы 1, Minecraft, загрузчик, моды, сторона и статусы секций |
-| `registries.json` | Предметы, блоки, жидкости, типы и сериализаторы рецептов с плоскими ID |
-| `tags.json` | Теги предметов, блоков и жидкостей из датапаков. Поле `id` содержит `namespace:path`, поле `tag` содержит `#namespace:path` |
-| `names.json`, `creative_tabs.json` | Имена предметов на языке клиента и состав вкладок |
-| `fluids.json` | Массив жидкостей с полями `id`, `name`, `tags`, `tint`, `texture` |
-| `chemicals.json` | Единый реестр химикатов Mekanism с теми же полями, если доступен |
-| `recipes.ndjson` | Записи RecipeManager и дополнительные рецепты JEI, EMI или REI |
-| `loot_tables.ndjson` | ID таблиц добычи и доступные JSON из активных пакетов |
-| `categories.json` | Категории просмотрщика, станции, размеры, слоты и пути к фонам |
-| `icons/{items,fluids}/<namespace>/<path>.png` | PNG 64×64 |
-| `backgrounds/<index>_<sanitized_id>.png` | Фон категории с прозрачностью в масштабе 2× |
+Use JDK 21. Run `sh gradlew clean build` on Linux or `.\gradlew.bat clean build` in Windows PowerShell. Look for `modklin-bridge-<version>+mc1.21.1-<loader>.jar` in each loader’s `build/libs/` folder.
 
-Поле `tag_system` имеет значение `registry_tags`, которое принимает парсер Bridge v1 приложения Modklin. Поле `recipe_types` связывает категории с `raw_json.type`. Для рецептов без файла в датапаке мод восстанавливает данные через API рецепта. Специфичные параметры скриптов могут быть недоступны. На удалённом сервере клиент получает только синхронизированные рецепты и теги. Секции рецептов и добычи отмечаются как неполные.
-
-Совпадение ID с RecipeManager сохраняет исходную запись. Для модовых рецептов просмотрщик может дополнить её слотами жидкостей и выходов. Для дисплея без ID сравниваются состав, роли и количества содержимого слотов. Два разных процесса с одинаковыми входами и выходами могут совпасть. Фон и схема категории берутся из одной раскладки. В динамических интерфейсах позиции могут меняться. Если REI не пометил входы и выходы, используются данные дисплея и расчётные координаты со статусом `partial`.
-
-В Bridge v1 секции `capabilities.fluids` и `capabilities.chemicals` имеют статус `ok`, `partial` или `unavailable`. Без Mekanism секция `chemicals` содержит `reason` вместо ссылки на файл. Идентификаторы тегов записаны без `#`. Поле `texture` содержит ID спрайта или `null`, `tint` хранит целое значение цвета от загрузчика или Mekanism.
-
-В `slots` и `outputs` для `kind` со значением `fluid` или `chemical` указаны `id` или `tag` и объём `amount` в mB. Для `energy` значение `amount` выражено в FE/RF. Сохраняются `count`, `entries` и исходный `raw_json`. Для неизвестных ингредиентов в `capabilities.recipes.warnings` записываются до 100 различных предупреждений.
-
-Поле `outputs[].chance` хранит множитель. Например, `0.25` означает 25%, а `2.5` даёт два гарантированных выхода и 50% шанса на третий. При замене раскладки сохраняются `raw_json` и шансы из датапака. Если шанс отсутствует, мод ищет процент в подсказке выхода, затем использует `1.0`. Подсказки с несколькими процентами могут быть неоднозначны. Для фона и схемы JEI и EMI обычно выбирается рецепт с наибольшим числом неперекрывающихся слотов. Для печи, плавильной печи, коптильни и костра в JEI, EMI и REI приоритет имеет раскладка с одним выходом. Оба выхода рецепта с мокрой губкой и ведром сохраняются в самом рецепте. В `recipes.ndjson` поле `slots` хранит координаты конкретного рецепта, включая динамические раскладки Create. При слиянии выходы сопоставляются по типу и ID. Если просмотрщик показывает один рецепт в нескольких категориях, приоритет имеет категория с ID, равным типу рецепта. Например, у рецепта `create:milling` остаются координаты мельницы, даже если его также показывает `create:crushing`.
-
-### Объёмы жидкостей
-
-Для проверки EMI без JEI выполните `/modklin dump` и откройте `categories.json`. У категории `minecraft:smelting` проверьте одну рамку выхода в `background_png`. У рецептов Create сравните `slots` в `recipes.ndjson` с координатами виджетов в EMI. Прямоугольник включает рамку. Роль `catalyst` обозначает катализатор. На фоне остаются рамки, стрелки и модели машин без содержимого слотов. Карточки без продуктов, например сведения о топливе, не создают синтетических рецептов.
-
-В жидкостных слотах `slots[].count` и выходах `outputs[].count` объём указан в mB. В `raw_json` сохраняются единицы датапака. На Fabric объёмы EMI переводятся из капель (81 000 на 1000 mB), на NeoForge уже указаны в mB. Объём из рецепта имеет приоритет перед визуальным заполнением бака JEI. Чтобы обновить данные, выполните полный `/modklin dump`.
-
-Для Create `sequenced_assembly` сохраняются исходные веса. Десктопный импортёр делит каждый вес на их сумму. Для рецептов из ресурсов используется каталог `recipe/`, затем `recipes/`. Для генерируемых рецептов применяется `Recipe.CODEC` с реестрами и Data Components. Для добычи доступны ресурсы `loot_table/` и кодек таблицы локального сервера.
-
-## Сборка
-
-Запустите Gradle Wrapper на JDK 21.
-
-```sh
-./gradlew clean build
-```
-
-В PowerShell выполните `.\gradlew.bat clean build`.
-
-- `neoforge/build/libs/modklin-bridge-0.1.0+mc1.21.1-neoforge.jar`
-- `fabric/build/libs/modklin-bridge-0.1.0+mc1.21.1-fabric.jar`
-
-В `common/src/main` находятся контракт, публикация и переводы. Оба загрузчика компилируют `common/src/client` с командами, сбором данных и рендером. Модуль `neoforge` использует ModDevGradle с официальными именами Mojang. Модуль `fabric` использует Fabric Loom. Просмотрщики подключены через compileOnly. Тест `:fabric:jeiTest` отдельно загружает плагин с JEI без REI, а `:fabric:test` проверяет запуск кода выбора без просмотрщиков. Тест `:fabric:emiTest` отдельно проверяет виджеты EMI без JEI и REI.
-
-## Обновление дампа
-
-После установки исправления ориентации выполните полный `/modklin dump`. При первом запуске старые иконки без отметки `origin: top_left` будут перерисованы. Команда для одних иконок сохраняет прежние фоны. Для верстака проверяйте `minecraft:crafting_shaped` и `minecraft:crafting_shapeless` в `recipe_types`. Для категорий JEI 19 со статичным фоном вызывается `category.draw`. Для категорий с виджетами, включая плавку, рисуется раскладка со скрытыми ингредиентами. У цветных пикселей фона с нулевой альфой восстанавливается непрозрачность, чтобы сохранить 3D-модели машин.
-
-## Проверка в игре
-
-1. Для каждого загрузчика выполните полный дамп без просмотрщика. Проверьте статус категорий, теги, рецепты верстака, печей, камнереза и кузнечного стола.
-2. Установите просмотрщик и мод с машиной. Сверьте слоты жидкостей, количества, отсутствие повторных ID и фон в десктопном Modklin.
-3. Проверьте русский и английский вывод команд. Повторите выгрузку иконок и сравните содержимое файлов рецептов и категорий до и после.
-
-## Экспорт schema v2 на NeoForge
-
-
-Откройте мир и дождитесь загрузки просмотрщика. Команды выполняются на клиенте.
-
-| Команда | Действие |
-| --- | --- |
-| `/modklin legacy` или `/modklin legacy auto` | Все категории EMI при его наличии, иначе JEI |
-| `/modklin legacy icons` | Заново отрисовать все иконки без изменения рецептов и JSON |
-| `/modklin legacy jei` или `/modklin legacy emi` | Явный выбор источника |
-| `/modklin legacy minecraft:crafting` | Одна категория в автоматическом режиме |
-| `/modklin legacy jei minecraft:crafting` | Одна категория выбранного источника |
-
-Используйте идентификатор категории из `categories.json` конкретного просмотрщика. Дождитесь сообщения в журнале с итоговыми счётчиками и путём. Смена мира прерывает операцию. Обработка идёт порциями между кадрами, отдельные тяжёлые рецепты могут задержать кадр.
-
-Готовый снимок находится в `<gameDir>/.modklin/legacy/`. Даже выбор одной категории заменяет весь снимок. На время замены старый каталог переименовывается в `previous-<uuid>` для отката при ошибке. После успешной публикации мод удаляет только эту временную копию. При ошибке очистки путь останется в журнале. Копии от прошлых запусков сохраняются. Незавершённые выгрузки остаются в `pending-*`. Загрузчику следует читать только `legacy` после сообщения о завершении.
-
-Если Windows запрещает переименовать открытую папку `legacy`, мод обновляет файлы на месте без создания резервной копии. В этом режиме старые файлы, которых нет в новом снимке, могут остаться. Перед чтением дождитесь сообщения о завершении.
-
-## Иконки
-
-Полный дамп (включая `auto`, `emi` и `jei` без категории) создаёт недостающие иконки. Дамп одной категории переносит только имеющиеся иконки. Для повторного использования непустых PNG мод создаёт жёсткие ссылки или копирует файлы, если ссылки недоступны. После смены ресурспака выполните `/modklin legacy icons`. Команда заменяет PNG по одному, работает без просмотрщиков и сама по себе не создаёт `meta.json`.
-
-Пути относительно `<gameDir>/.modklin/legacy/` для идентификатора `namespace:path` сохраняют вложенные каталоги в `path`.
-
-- Предметы — `icons/items/<namespace>/<path>.png`, например `icons/items/minecraft/shield.png`.
-- Жидкости — `icons/fluids/<namespace>/<path>.png`, например `icons/fluids/minecraft/water.png`.
-
-PNG 64×64 с прозрачностью рендерятся порциями на потоке рендера. Для предметов используется стандартный стек и GUI-модель, для жидкостей — кадр неподвижной текстуры с цветом NeoForge. Воздух и пустая жидкость дают прозрачные изображения. Ошибки отдельных иконок записываются в журнал клиента, их число выводится в журнал.
-
-## Контракт JSON v2
-
-Все файлы в UTF-8. Ниже записаны типы полей в синтаксисе TypeScript. Все ключи обязательны. Для Rust используйте `Option<String>` для nullable-строк, `i32` для координат и размеров, `i64` для количества, `f64` для вероятности. Неизвестные дополнительные поля можно игнорировать. Сначала проверьте `meta.json.schema_version`.
-
-```ts
-type Int = number // целое
-type ID = string  // namespace:path
-type Tag = string // #namespace:path
-
-// meta.json
-type Meta = {
-  schema_version: 2
-  mods: Array<{ id: string, version: string }> // по возрастанию id
-  minecraft_version: string
-  loader: "neoforge"
-  loader_version: string
-  viewer: "emi" | "jei"
-  icons: {
-    items: "icons/items/<namespace>/<path>.png"
-    fluids: "icons/fluids/<namespace>/<path>.png"
-    size: 64
-  }
-  timestamp: string // момент начала, UTC ISO 8601, суффикс Z
-}
-
-// registries.json
-type Named = { id: ID, name: string }
-type Registries = {
-  source: "integrated_server" | "client_only"
-  entities: Array<Named & { category: string }>
-  entity_tags: Record<ID, ID[]>
-  biomes: Named[]
-  biome_tags: Record<ID, ID[]>
-  dimensions: ID[]
-  structures: ID[]
-  placed_features: ID[]
-  loot_tables: Array<{
-    id: ID
-    kind: "block" | "entity" | "chest" | "gameplay" | "archaeology" | "other"
-  }>
-  advancements: Array<{ id: ID, title: string }>
-  mob_effects: Named[]
-  enchantments: Named[]
-}
-
-// categories.json
-type Categories = Array<{
-  id: ID
-  title: string
-  width: Int
-  height: Int
-  icon_item: ID | null
-  workstations: ID[]
-  background_png: string | null
-}>
-
-// recipes.json
-type Recipes = Array<{
-  id: string
-  category_id: ID
-  source: "recipe_manager" | "datamap" | "synthetic_emi"
-  raw_json: Record<string, unknown> | null
-  raw_json_error: string | null
-  width: Int
-  height: Int
-  slots: Slot[]
-}>
-
-type Slot = {
-  x: Int
-  y: Int
-  width: Int
-  height: Int
-  role: "input" | "output" | "catalyst"
-  kind: "item" | "item_tag" | "fluid" | "fluid_tag" | "other"
-  raw_type: string | null
-  entries: string[]
-  variants: Array<{
-    id: string
-    count: Int
-    components: Record<string, unknown> | null
-    components_error: string | null
-    raw_type: string | null
-  }>
-  count: Int
-  chance: number // 0..1 включительно
-}
-
-// tags.json и fluid_tags.json
-type Tags = Record<Tag, ID[]>
-
-// errors.json
-type Errors = Array<{
-  category_id: ID
-  phase: "category" | "recipe" | "background"
-  recipe_index: Int
-  message: string
-}>
-```
-
-### Тема и текстуры FTB Quests
-
-При выгрузке всех категорий или одной категории клиент добавляет `ftbquests_ui.json` к снимку v2. В старых снимках файла может не быть. Если FTB Quests отсутствует, файл содержит только `{"ftb_quests_present":false}`. Команда `/modklin legacy icons` этот экспорт не обновляет.
-
-При `ftb_quests_present: true` редактор читает следующие поля. Все пути к PNG отсчитываются от корня снимка и используют разделитель `/`.
-
-| Поле | Содержимое |
-| --- | --- |
-| `theme_sources` | Имена паков с `ftbquests:ftb_quests_theme.txt` от базового до верхнего |
-| `theme_defaults` | Строковые свойства до первой секции и из `[*]`. Поздние значения заменяют ранние |
-| `theme_sections` | Селектор без скобок → карта строковых свойств с тем же порядком замены |
-| `shapes` | Имя формы → найденные слои `background`, `outline`, `shape` с путями вида `ftbquests_assets/shapes/circle/outline.png` |
-| `gui_textures` | Полный ID → путь, например `ftblibrary:textures/icons/book.png` → `ftbquests_assets/gui/ftblibrary/icons/book.png`. Для FTB Quests сохраняются подкаталоги `gui/` и `tasks/` |
-| `referenced_textures` | Полный ID из темы или локальных файлов `config/ftbquests/quests/**/*.snbt` → `ftbquests_assets/referenced/<namespace>/textures/…png` |
-| `missing_textures` | Уникальные ID из ссылок, для которых ресурс отсутствует, путь недопустим или копирование не удалось |
-
-Клиент ищет ссылки по тексту, включая переводы. Он видит только локальные файлы и активные клиентские ресурсы. Счётчик текстур в журнале учитывает все записанные PNG, включая слои форм и отдельные копии одного ID в разных каталогах. Каталог `ftbquests_assets/` заменяется целиком даже при обновлении снимка на месте в Windows.
-
-### Реестры
-
-`registries.json` дополняет схему v2. В старых снимках файл может отсутствовать. Массивы, ключи карт и значения тегов отсортированы по полному ID. Ключи тегов записаны без `#`. Названия используют язык клиента. Если у биома нет перевода или у достижения нет блока `display`, вместо названия записывается ID.
-
-В одиночной игре (`integrated_server`) список измерений и серверные данные берутся с локального сервера. При подключении к удалённому серверу (`client_only`) измерения известны из клиентского соединения, а `structures`, `placed_features`, `loot_tables` и `advancements` всегда равны `[]`.
-
-Достижения с путём `recipes/…` пропускаются. Для лут-таблиц префиксы `blocks/`, `entities/`, `chests/`, `gameplay/` и `archaeology/` задают соответственно `block`, `entity`, `chest`, `gameplay` и `archaeology`. Остальные пути получают `other`.
-
-### Происхождение рецептов
-
-`mods` содержит все записи клиентского `ModList.get().getMods()`, включая Minecraft и загрузчик. Версии сохраняются строками. Список отражает окружение клиента.
-
-Перед обходом просмотрщика мод индексирует рецепты текущего клиентского мира. Выгрузка ограничена карточками выбранных категорий. Для изменения и удаления по ID используйте только записи `source = "recipe_manager"`.
-
-- `recipe_manager` означает, что ID найден в клиентском RecipeManager. Приоритет имеет ID из EMI `getBackingRecipe()` или JEI RecipeHolder, затем проверяется ID карточки. `raw_json` — результат Recipe.CODEC с реестрами мира, включая тип и доступные кодеку поля. Это представление синхронизированного рецепта, исходный файл датапака может отличаться. Если кодек не поддерживает запись, в одиночной игре мод читает JSON из ResourceManager встроенного сервера по `<namespace>:recipe/<path>.json`, затем `<namespace>:recipes/<path>.json`. Файл из активного датапака может отличаться от рецепта после изменений скриптами. Журнал отдельно показывает число восстановленных записей в составе общего числа успешных `raw_json`. Если получить JSON не удалось, сохраняются `raw_json: null` и строка `raw_json_error`.
-- `datamap` обозначает распознанные таблицы без привязки к рецепту. Определение по категории охватывает `emi:fuel`, `emi:composting`, `minecraft:fuel`, `minecraft:composting`, `minecraft:oxidizing`, `neoforge:oxidizables` и `neoforge:waxables`. Отдельного обхода DataMap нет.
-- `synthetic_emi` — остальные карточки без подтверждённого совпадения, включая JEI. Конкретный просмотрщик указан в `meta.json.viewer`. У обоих источников без RecipeManager поля `raw_json` и `raw_json_error` равны `null`. При успешном кодировании `raw_json_error` также равен `null`.
-
-После прямой проверки мод распаковывает ID мостов EMI, JEI, REI, TooManyRecipeViewers и AlmostUnified и пути с ведущим `/`. Например, `toomanyrecipeviewers:/create/crushing/ore` даёт кандидат `create:crushing/ore`. При единственном совпадении в RecipeManager сохраняются категория и слоты просмотрщика. Если ID не помог, мод сравнивает ID категории с типом рецепта, входы и выходы с учётом повторов, вариантов тегов, компонентов, количества, объёмов жидкостей и вероятностей. Катализаторы в сравнении не участвуют. Для ShapedRecipe проверяется сетка с шагом 18, включая зеркальную раскладку. Неоднозначные совпадения остаются `synthetic_emi`.
-
-Внутри категории EMI сначала выгружаются прямые совпадения, затем остальные карточки. Для путей `/<имя>_grouped/<path>` мод убирает необязательный суффикс `/source/N` или `/N` и ищет `<namespace>:<path>` в RecipeManager. При совпадении типа, предмета и количества результата сохраняется раскладка первой подходящей карточки. Цвета и размеры инвентаря в её слотах могут относиться к примеру EMI. Остальные предметные группы разворачиваются при полном покрытии вариантов различимыми рецептами с одним выходом. Каждый найденный ID выводится один раз на категорию EMI.
-
-Чат и лог показывают размер клиентского RecipeManager, число уникальных найденных ID по всем выгруженным категориям, число карточек каждого источника и долю карточек `recipe_manager` с успешным `raw_json`. В логе INFO также перечислены до десяти категорий с наибольшим количеством `synthetic_emi`.
-
-Сопоставление по слотам эвристическое. Динамические результаты, нестандартные сетки, жидкости и скрытые ингредиенты могут помешать разворачиванию. Перед массовым изменением проверьте `raw_json`. Итог в журнале считает строки по каждому `source` и успешные `raw_json` относительно числа строк `recipe_manager`.
-
-### Отображение
-
-- Связывайте рецепты с категориями по `category_id`. При отсутствии ID рецепта записывается `<category_id>@<индекс с нуля>`. Отдельные просмотрщики повторяют ID, поэтому сохраняйте порядок массива.
-- Начало координат в левом верхнем углу карточки. X растёт вправо, Y вниз. Все размеры и координаты в GUI-единицах. Используйте размеры рецепта для его карточки. Размер категории соответствует первому успешно извлечённому рецепту. Без рецептов EMI возвращает 0×0, JEI даёт размеры категории.
-- `background_png` — путь от каталога дампа, например `backgrounds/0_minecraft_crafting.png`. Используйте его как есть. PNG с альфа-каналом имеет размер `2 × width` на `2 × height` категории. В egui выводите его в логическом размере категории. Координаты слотов дополнительно удваивать не нужно. Для EMI прямоугольник включает рамку, стандартную иконку 16×16 центрируйте внутри. JEI возвращает область ингредиента. При отсутствии рецепта или ошибке рендера фон равен `null`.
-- `entries` содержит уникальные ID альтернатив или одну ссылку `#namespace:path` для `item_tag` и `fluid_tag`. Для `other` поле `raw_type` хранит имя класса либо `mixed` для разных типов, для остальных слотов оно равно `null`. JEI при недоступном ID нестандартного ингредиента использует имя класса и количество 1. В `tags.json` находятся оба реестра, при совпадении ключей приоритет у предметов. Для жидкостей используйте дополнительный `fluid_tags.json`, который сохраняет весь реестр жидкостей без конфликтов. Счётчик тегов учитывает оба реестра отдельно.
-- `variants` хранит раскрытые варианты, включая стеки с одинаковым ID и разными компонентами. В варианте `raw_type` равен `null` для предмета, `fluid` для жидкости или имени класса для других типов. `components` — изменения DataComponentPatch, включая доступные NBT в `minecraft:custom_data`. Пустой патч даёт `null`, при ошибке кодека дополнительно заполнен `components_error`, иначе ошибка равна `null`.
-- `count` задаёт количество предметов, жидкости в mB на NeoForge либо единицы нестандартного типа. Для JEI берётся количество первого варианта, для EMI — количество ингредиента. У отдельных вариантов есть собственный `count`. EMI передаёт шанс как множитель. Например, 0.25 означает 25 %. У JEI нет общего API вероятностей, поэтому записывается 1.0. Это значение может означать неизвестный шанс.
-- `errors.json` равен `[]` при отсутствии зарегистрированных ошибок. Индекс рецепта относится к исходному списку категории до пропуска ошибочных рецептов. При ошибке категории индекс равен 0. Ошибка фона сохраняет рецепт и слоты.
-
-## Пределы точности
-
-Фон — один статический кадр первого доступного рецепта категории. EMI рисует виджеты и подложки слотов, JEI рисует макет с пустыми отображаемыми ингредиентами. Моды могут рисовать предметы, текст и машины самостоятельно. Анимации, разные фоны внутри категории, прокручиваемые области и произвольная отрисовка не гарантируют совпадения пиксель в пиксель. Размер рендера ограничен 2048 GUI-единицами по каждой оси.
-
-Слоты извлекаются из EMI SlotWidget и JEI IRecipeSlotDrawable. Пустые слоты пропускаются. Для вложенных виджетов JEI проверяются доступные на экране смещения. Старые версии JEI могут давать только локальные координаты и раскрытые списки вместо тегов. Иконка категории может быть произвольным рисунком, тогда `icon_item` равен `null`.
-
-Для проверки в игре сравните `/modklin legacy minecraft:crafting` с окном просмотрщика, размерами PNG и `errors.json`. Повторите с нужной машиной из сборки и с каждым источником отдельно.
-
+[GPLv3](LICENSE) · Cashoffi
