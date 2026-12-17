@@ -1,57 +1,33 @@
-# Modklin Bridge для Minecraft 1.16.5
+# ![Modklin](common/src/main/resources/assets/modklin_bridge/icon.png) Modklin Dumper · Minecraft 1.16.5
 
-Клиентский мод выгружает данные открытого мира в `.modklin/dump/` в каталоге игры. Для полного снимка откройте одиночный мир с нужным набором модов и датапаков.
+**English** · [Русский](README.ru.md) · [Releases](https://github.com/Cashoffi/Modklin-dumper/releases) · [Other versions](https://github.com/Cashoffi/Modklin-dumper#choose-a-build) · [Report a problem](https://github.com/Cashoffi/Modklin-dumper/issues)
 
-## Совместимость и установка
+**For [Modklin](https://github.com/Cashoffi/Modklin) users.** This client mod takes a snapshot of the recipes, tags and icons in your Minecraft **1.16.5** instance. Open that instance in the desktop editor to see what your pack actually loaded.
 
-| Minecraft | Загрузчик сборки | Обязательные зависимости | Опциональный просмотрщик |
+## Choose one JAR
+
+Use Java **8** and match the last part of the filename to your loader. The table lists build dependencies. In-game coverage depends on the pack.
+
+| Loader | File ending | Fabric API | Optional recipe viewer |
 | --- | --- | --- | --- |
-| 1.16.5 | Forge 36.2.42 | Java 8 | JEI 7.8.1.1018 |
-| 1.16.5 | Fabric Loader 0.16.14 | Java 8, Fabric API 0.42.0+1.16 | REI 5.12.248 с зависимостями |
+| Forge 36.2.42 | `-forge.jar` | — | JEI 7 |
+| Fabric Loader 0.16.14 | `-fabric.jar` | 0.42.0+1.16 | REI 5 |
 
-Поместите в `mods` только JAR своего загрузчика. Версии в таблице указывают зависимости сборки. Без просмотрщика остаются доступны реестры, переводы, вкладки, теги, рецепты RecipeManager, таблицы добычи и иконки. Статус категорий будет `unavailable`.
+The viewer adds machine layouts and backgrounds. You can export basic game data without one. Use JEI on Forge or REI on Fabric to include machine categories and slot layouts.
 
-## Команды
+## From Minecraft to Modklin
 
-- `/modklin dump` собирает новый снимок и повторно использует готовые PNG иконок. Дождитесь сообщения о завершении, оставив мир открытым и интерфейс видимым.
-- `/modklin dump icons` заново рисует иконки по реестрам предыдущего снимка. Остальные секции сохраняются. Используйте после смены ресурспака.
-- При сообщении о неполном дампе проверьте `capabilities` в манифесте и строки `encoding_error` в файле рецептов.
+1. Place one matching JAR in the instance’s `mods` folder. Install Fabric API if you use Fabric.
+2. Open a single-player world in the pack. Back up any snapshot you want to keep. A full export replaces `.modklin/dump/` in the game folder.
+3. Enter `/modklin dump` in chat and keep the world open until the completion message appears.
+4. Open the same instance in Modklin. After changing mods or recipes, repeat the full export.
 
-## Bridge v1
+**Changed a resource pack?** Run `/modklin dump icons` after the first snapshot to redraw only the icons.
 
-| Файл | Данные |
-| --- | --- |
-| `manifest.json` | Версия схемы 1, Minecraft, загрузчик, моды, сторона и статусы секций |
-| `registries.json` | Предметы, блоки, жидкости, типы и сериализаторы рецептов с плоскими ID |
-| `tags.json` | Теги предметов и жидкостей из датапаков. Поле `id` содержит `namespace:path`, поле `tag` содержит `#namespace:path` |
-| `names.json`, `creative_tabs.json` | Имена предметов на языке клиента и состав вкладок |
-| `recipes.ndjson` | Записи RecipeManager и дополнительные рецепты JEI или REI |
-| `loot_tables.ndjson` | ID таблиц добычи и доступные JSON из активных пакетов |
-| `categories.json` | Категории просмотрщика, станции, размеры, слоты и пути к фонам |
-| `icons/{items,fluids}/<namespace>/<path>.png` | PNG 64×64 |
-| `backgrounds/<index>_<sanitized_id>.png` | Фон категории с прозрачностью в масштабе 2× |
+**Missing data?** Check `capabilities` in `.modklin/dump/manifest.json`. If machine categories are missing, check the viewer version above and run a full export again.
 
-Поле `tag_system` имеет значение `registry_tags`, которое принимает парсер Bridge v1 приложения Modklin. Поле `recipe_types` связывает категории с `raw_json.type`. Для рецептов без файла в датапаке мод восстанавливает данные через API рецепта. Специфичные параметры скриптов могут быть недоступны. На удалённом сервере клиент получает только синхронизированные рецепты и теги. Секции рецептов и добычи отмечаются как неполные.
+## Build from source
 
-Совпадение ID с RecipeManager сохраняет исходную запись. Для модовых рецептов просмотрщик может дополнить её слотами жидкостей и выходов. Для дисплея без ID сравниваются состав, роли и количества содержимого слотов. Два разных процесса с одинаковыми входами и выходами могут совпасть. Фон и схема категории берутся из одной раскладки. В динамических интерфейсах позиции могут меняться. Если REI не пометил входы и выходы, используются данные дисплея и расчётные координаты со статусом `partial`.
+Use JDK 21 + JDK 8. Run `sh gradlew clean build` on Linux or `.\gradlew.bat clean build` in Windows PowerShell. Look for `modklin-bridge-<version>+mc1.16.5-<loader>.jar` in each loader’s `build/libs/` folder.
 
-## Сборка
-
-Запустите Gradle Wrapper на JDK 21. Foojay помогает получить JDK 8 для компиляции и тестов.
-
-```sh
-./gradlew clean build
-```
-
-В PowerShell выполните `.\gradlew.bat clean build`.
-
-- `forge/build/libs/modklin-bridge-0.1.0+mc1.16.5-forge.jar`
-- `fabric/build/libs/modklin-bridge-0.1.0+mc1.16.5-fabric.jar`
-
-В `common/src/main` находятся контракт, публикация и переводы. Оба загрузчика компилируют `common/src/client` с командами, сбором данных и рендером. Модуль `forge` использует ForgeGradle и преобразует имена классов Mojang в MCP. Модуль `fabric` использует Fabric Loom. Оба адаптера просмотрщиков подключены только при компиляции.
-
-## Проверка в игре
-
-1. Для каждого загрузчика выполните полный дамп без просмотрщика. Проверьте статус категорий, теги, рецепты верстака, печей, камнереза и кузнечного стола.
-2. Установите просмотрщик и мод с машиной. Сверьте слоты жидкостей, количества, отсутствие повторных ID и фон в десктопном Modklin.
-3. Проверьте русский и английский вывод команд. Повторите выгрузку иконок и сравните содержимое файлов рецептов и категорий до и после.
+[GPLv3](LICENSE) · Cashoffi
