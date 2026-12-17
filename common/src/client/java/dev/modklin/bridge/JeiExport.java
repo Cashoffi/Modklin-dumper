@@ -50,8 +50,9 @@ abstract class JeiExport implements IModPlugin {
 
     private <T> void export(IRecipeManager manager, IFocusGroup focus, IRecipeCategory<T> category, Bridge bridge,
                                    BufferedWriter out, List<Bridge.Category> backgrounds) throws IOException {
-        var bg = category.getBackground();
         String id = category.getRecipeType().getUid().toString();
+        if (Bridge.informationalCategory(id)) return;
+        var bg = category.getBackground();
         Bridge.Category c = bridge.new Category("jei",id,category.getTitle().getString(),
                 category.getWidth(),category.getHeight());
         List<T> recipes = manager.createRecipeLookup(category.getRecipeType()).get().toList();

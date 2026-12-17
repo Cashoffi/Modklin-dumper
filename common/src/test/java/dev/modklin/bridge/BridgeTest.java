@@ -466,4 +466,101 @@ public class BridgeTest {
         }
         assertEquals(2,text.toString().split(System.lineSeparator()).length);
     }
+
+    @Test public void neoforgeCustomIngredientsExpandWithoutWarnings() throws IOException {
+        JsonObject raw = obj("type","minecraft:crafting_shapeless","ingredients",List.of(
+                obj("type","neoforge:components","items","minecraft:potion",
+                        "components",obj("minecraft:potion_contents",obj("potion","minecraft:water")),"strict",true),
+                obj("type","neoforge:compound","children",List.of(
+                        obj("item","minecraft:coal"),obj("item","minecraft:charcoal"))),
+                obj("type","neoforge:intersection","children",List.of(
+                        List.of(obj("item","minecraft:iron_ingot"),obj("item","minecraft:gold_ingot")),
+                        List.of(obj("item","minecraft:gold_ingot"),obj("item","minecraft:copper_ingot")))),
+                obj("type","neoforge:difference",
+                        "base",List.of(obj("item","minecraft:oak_planks"),obj("item","minecraft:spruce_planks")),
+                        "subtracted",obj("item","minecraft:oak_planks"))),
+                "result",obj("id","minecraft:chest","count",1));
+        StringWriter data = new StringWriter();
+        try (BufferedWriter writer = new BufferedWriter(data)) {
+            b.manager(writer,"demo:neoforge_custom",raw,new JsonArray());
+        }
+        JsonObject row = parse(data.toString());
+        assertEquals(raw,row.get("raw_json"));
+        JsonArray slots = row.getAsJsonArray("slots");
+        assertEquals(4,slots.size());
+        assertEquals(List.of("minecraft:potion"),entryList(slots.get(0).getAsJsonObject()));
+        assertEquals(List.of("minecraft:coal","minecraft:charcoal"),entryList(slots.get(1).getAsJsonObject()));
+        assertEquals(List.of("minecraft:gold_ingot"),entryList(slots.get(2).getAsJsonObject()));
+        assertEquals(List.of("minecraft:spruce_planks"),entryList(slots.get(3).getAsJsonObject()));
+        assertFalse(b.caps.getAsJsonObject("recipes").has("warnings"));
+        assertEquals("complete",b.caps.getAsJsonObject("recipes").get("status").getAsString());
+
+        // When Snapshot.layout already resolved Ingredient.getItems() into slots, Resources must not duplicate them.
+        Bridge withLayout = new Bridge("neoforge","21.1.219",Map.of(),true);
+        JsonArray existing = new JsonArray();
+        existing.add(Bridge.slot("item",true,0,0,0,18,18,List.of("minecraft:potion"),1));
+        existing.add(Bridge.slot("item",true,1,18,0,18,18,List.of("minecraft:coal","minecraft:charcoal"),1));
+        existing.add(Bridge.slot("item",true,2,36,0,18,18,List.of("minecraft:gold_ingot"),1));
+        existing.add(Bridge.slot("item",true,3,54,0,18,18,List.of("minecraft:spruce_planks"),1));
+        existing.add(Bridge.slot("item",false,4,90,18,18,18,List.of("minecraft:chest"),1));
+        StringWriter layoutData = new StringWriter();
+        try (BufferedWriter writer = new BufferedWriter(layoutData)) {
+            withLayout.manager(writer,"demo:neoforge_custom_layout",raw,existing);
+        }
+        assertEquals(5,parse(layoutData.toString()).getAsJsonArray("slots").size());
+        assertFalse(withLayout.caps.getAsJsonObject("recipes").has("warnings"));
+        assertEquals("complete",withLayout.caps.getAsJsonObject("recipes").get("status").getAsString());
+    }
+
+    private static List<String> entryList(JsonObject slot) {
+        List<String> list = new ArrayList<>();
+        for (JsonElement e : slot.getAsJsonArray("entries")) list.add(e.getAsString());
+        return list;
+    }
+
+    @Test public void informationalJeiCategoriesAreSkippedWithoutPartial() throws IOException {
+        StringWriter text = new StringWriter();
+        JsonArray inputOnly = new JsonArray();
+        inputOnly.add(Bridge.slot("item",true,0,0,0,18,18,List.of("minecraft:coal"),1));
+        try (BufferedWriter out = new BufferedWriter(text)) {
+            for (String categoryId : List.of("jei:information","minecraft:fuel","minecraft:compostable",
+                    "minecraft:grindstone","minecraft:tag_recipes/block/1","jei:tag_recipes/item")) {
+                Bridge.Category c = b.new Category("jei",categoryId,categoryId,80,54);
+                c.display(out,null,new JsonArray());
+                c.display(out,null,inputOnly);
+            }
+        }
+        assertEquals("",text.toString());
+        assertFalse(b.caps.getAsJsonObject("recipes").has("warnings"));
+        assertFalse(b.caps.getAsJsonObject("recipes").has("reason"));
+        assertEquals("complete",b.caps.getAsJsonObject("recipes").get("status").getAsString());
+    }
+
+    @Test public void emptySpecialRecipesAreFilteredUnlessViewerProvidesDisplay() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray normalSlots = new JsonArray();
+        normalSlots.add(Bridge.slot("item",true,0,0,0,18,18,List.of("minecraft:oak_planks"),1));
+        normalSlots.add(Bridge.slot("item",false,1,90,18,18,18,List.of("minecraft:oak_button"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            for (String specialId : List.of("create:item_copying","mekanism:bin_extract",
+                    "mekanism:bin_insert","mekanism:clear_configuration","minecraft:crafting_decorated_pot")) {
+                b.manager(out,specialId,obj("type",specialId,"category","misc"),new JsonArray(),true);
+            }
+            b.manager(out,"demo:special_with_viewer",obj("type","demo:special_viewer"),new JsonArray(),true);
+            b.manager(out,"demo:special_with_slots",obj("type","demo:special_slots"),normalSlots,true);
+            b.manager(out,"minecraft:oak_button",obj("type","minecraft:crafting_shapeless",
+                    "result",obj("id","minecraft:oak_button","count",1)),normalSlots,false);
+
+            b.new Category("jei","minecraft:crafting","Crafting",90,90)
+                    .display(out,"demo:special_with_viewer",normalSlots);
+        }
+        b.applyLayouts(file);
+        List<String> lines = Files.readAllLines(file);
+        assertEquals(3,lines.size());
+        Set<String> ids = new HashSet<>();
+        for (String line : lines) ids.add(parse(line).get("id").getAsString());
+        assertEquals(Set.of("demo:special_with_viewer","demo:special_with_slots","minecraft:oak_button"),ids);
+        assertEquals("complete",b.caps.getAsJsonObject("recipes").get("status").getAsString());
+    }
 }

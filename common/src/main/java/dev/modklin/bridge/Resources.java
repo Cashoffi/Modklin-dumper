@@ -39,11 +39,180 @@ final class Resources {
         return null;
     }
 
+    private static final Set<String> NEOFORGE_ITEM_TYPES = Set.of(
+            "neoforge:components","neoforge:compound","neoforge:intersection","neoforge:difference");
+
+    private record ItemSpec(Set<String> items, Set<String> tags, boolean concrete) {}
+
+    private static String normalizeId(String id) {
+        return id.contains(":") ? id : "minecraft:" + id;
+    }
+
+    private static String stripTag(String tag) {
+        return tag.startsWith("#") ? tag.substring(1) : tag;
+    }
+
+    private static boolean hasNeoForgeItemType(JsonElement value) {
+        if (value instanceof JsonObject obj) {
+            String type = text(obj,"type");
+            if (type != null && NEOFORGE_ITEM_TYPES.contains(type)) return true;
+        } else if (value instanceof JsonArray array) {
+            for (JsonElement element : array) if (hasNeoForgeItemType(element)) return true;
+        }
+        return false;
+    }
+
+    private static ItemSpec resolveItem(Bridge bridge, JsonElement value, Set<JsonObject> seen) {
+        if (value == null || value.isJsonNull()) return new ItemSpec(Set.of(),Set.of(),true);
+        if (value instanceof JsonPrimitive p && p.isString()) {
+            String text = p.getAsString();
+            return text.startsWith("#")
+                    ? new ItemSpec(Set.of(),Set.of(stripTag(text)),false)
+                    : new ItemSpec(Set.of(normalizeId(text)),Set.of(),true);
+        }
+        if (value instanceof JsonArray array) {
+            Set<String> items = new LinkedHashSet<>(), tags = new LinkedHashSet<>();
+            boolean concrete = true;
+            for (JsonElement element : array) {
+                ItemSpec child = resolveItem(bridge,element,seen);
+                items.addAll(child.items());
+                tags.addAll(child.tags());
+                concrete &= child.concrete();
+            }
+            return new ItemSpec(items,tags,concrete);
+        }
+        if (!(value instanceof JsonObject obj) || !seen.add(obj)) return new ItemSpec(Set.of(),Set.of(),true);
+        try {
+            String type = text(obj,"type");
+            if ("neoforge:components".equals(type)) {
+                JsonElement items = obj.has("items") ? obj.get("items") : obj.get("item");
+                return resolveItem(bridge,items,seen);
+            }
+            if ("neoforge:compound".equals(type)) {
+                JsonElement children = obj.has("children") ? obj.get("children") : obj.get("ingredients");
+                return resolveItem(bridge,children,seen);
+            }
+            if ("neoforge:intersection".equals(type)) {
+                if (!(obj.get("children") instanceof JsonArray children) || children.size() == 0)
+                    return new ItemSpec(Set.of(),Set.of(),true);
+                Set<String> intersected = null, tags = new LinkedHashSet<>();
+                boolean allConcrete = true;
+                for (JsonElement element : children) {
+                    ItemSpec child = resolveItem(bridge,element,seen);
+                    tags.addAll(child.tags());
+                    allConcrete &= child.concrete();
+                    if (child.concrete()) {
+                        if (intersected == null) intersected = new LinkedHashSet<>(child.items());
+                        else intersected.retainAll(child.items());
+                    }
+                }
+                return new ItemSpec(intersected == null ? Set.of() : intersected,tags,allConcrete);
+            }
+            if ("neoforge:difference".equals(type)) {
+                ItemSpec base = resolveItem(bridge,obj.get("base"),seen);
+                ItemSpec subtracted = resolveItem(bridge,obj.get("subtracted"),seen);
+                Set<String> items = new LinkedHashSet<>(base.items());
+                items.removeAll(subtracted.items());
+                Set<String> tags = new LinkedHashSet<>(base.tags());
+                tags.removeAll(subtracted.tags());
+                return new ItemSpec(items,tags,base.concrete() && subtracted.concrete());
+            }
+            if ("neoforge:block_tag".equals(type)) {
+                String t = text(obj,"tag");
+                return t == null ? new ItemSpec(Set.of(),Set.of(),true)
+                        : new ItemSpec(Set.of(),Set.of(stripTag(t)),false);
+            }
+            if ("minecraft:empty".equals(type) || "neoforge:empty".equals(type))
+                return new ItemSpec(Set.of(),Set.of(),true);
+            if (type != null) {
+                bridge.warn("Unsupported ingredient "+obj.get("type"));
+                return new ItemSpec(Set.of(),Set.of(),true);
+            }
+            String item = text(obj,"item");
+            if (item != null) return new ItemSpec(Set.of(normalizeId(item)),Set.of(),true);
+            String tag = text(obj,"tag");
+            if (tag != null) return new ItemSpec(Set.of(),Set.of(stripTag(tag)),false);
+            if (obj.has("ingredient")) return resolveItem(bridge,obj.get("ingredient"),seen);
+            String id = text(obj,"id");
+            if (id != null) return new ItemSpec(Set.of(normalizeId(id)),Set.of(),true);
+            return new ItemSpec(Set.of(),Set.of(),true);
+        } finally {
+            seen.remove(obj);
+        }
+    }
+
+    private static void consumeItemSlot(List<JsonObject> available, boolean input, String id) {
+        String role = input ? "input" : "output";
+        JsonPrimitive key = new JsonPrimitive(id);
+        for (var it = available.iterator(); it.hasNext();) {
+            JsonObject candidate = it.next();
+            if ("item".equals(candidate.get("kind").getAsString())
+                    && role.equals(candidate.get("role").getAsString())
+                    && candidate.getAsJsonArray("entries").contains(key)) {
+                it.remove();
+                return;
+            }
+        }
+    }
+
+    private static void addItemIngredient(Bridge bridge, JsonArray slots, List<JsonObject> available,
+                                          boolean input, JsonElement value) {
+        ItemSpec resolved = resolveItem(bridge,value,Collections.newSetFromMap(new IdentityHashMap<>()));
+        long count = value instanceof JsonObject o && o.get("count") instanceof JsonPrimitive p && p.isNumber()
+                ? p.getAsLong() : 1;
+        String role = input ? "input" : "output";
+        JsonObject matched = null;
+        for (var it = available.iterator(); it.hasNext();) {
+            JsonObject candidate = it.next();
+            if (!"item".equals(candidate.get("kind").getAsString())
+                    || !role.equals(candidate.get("role").getAsString())) continue;
+            boolean ok = false;
+            JsonArray entries = candidate.getAsJsonArray("entries");
+            for (String item : resolved.items()) {
+                if (entries.contains(new JsonPrimitive(item))) { ok = true; break; }
+            }
+            if (!ok && candidate.has("tag") && resolved.tags().contains(candidate.get("tag").getAsString())) ok = true;
+            if (!ok && resolved.items().isEmpty() && !resolved.tags().isEmpty()
+                    && !candidate.has("tag") && entries.size() > 0) ok = true;
+            if (ok) {
+                matched = candidate;
+                it.remove();
+                break;
+            }
+        }
+        if (matched != null) {
+            if (count > 1 && matched.get("count").getAsLong() == 1) matched.addProperty("count",count);
+            return;
+        }
+        if (!resolved.items().isEmpty()) {
+            slots.add(Bridge.slot("item",input,slots.size(),input ? 0 : 90,54+18*slots.size(),18,18,
+                    new ArrayList<>(resolved.items()),count));
+        } else if (!resolved.tags().isEmpty()) {
+            JsonObject row = Bridge.slot("item",input,slots.size(),input ? 0 : 90,54+18*slots.size(),18,18,
+                    List.of(),count);
+            row.addProperty("tag",resolved.tags().iterator().next());
+            slots.add(row);
+        }
+    }
+
     private static void add(Bridge bridge, JsonArray slots, List<JsonObject> available, boolean input,
                             String name, JsonElement value, boolean droplets) {
         JsonObject spec = value instanceof JsonObject o ? o : new JsonObject();
         String kind = text(spec,"kind");
-        if ("item".equals(kind) || "tag".equals(kind) || spec.has("item")) return;
+        if ("item".equals(kind) || "tag".equals(kind) || spec.has("item")) {
+            String item = text(spec,"item");
+            if (item != null) consumeItemSlot(available,input,normalizeId(item));
+            return;
+        }
+        String type = text(spec,"type");
+        if (kind == null && input && !name.startsWith("fluid") && !name.startsWith("chemical") && !name.startsWith("energy")
+                && !spec.has("fluid") && !spec.has("chemical") && !spec.has("gas") && !spec.has("energy")
+                && ((type != null && NEOFORGE_ITEM_TYPES.contains(type))
+                || (spec.has("ingredient") && hasNeoForgeItemType(spec.get("ingredient")))
+                || (value instanceof JsonArray && hasNeoForgeItemType(value)))) {
+            addItemIngredient(bridge,slots,available,input,value);
+            return;
+        }
         String id = text(spec,"chemical","gas","fluid","id");
         String tag = text(spec,"chemical_tag","chemicalTag","fluid_tag","fluidTag","tag");
         if (kind == null && spec.has("type") && !spec.has("fluid") && !spec.has("chemical")

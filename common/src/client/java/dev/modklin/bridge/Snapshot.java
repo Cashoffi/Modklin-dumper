@@ -18,6 +18,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeManager;
@@ -168,7 +169,8 @@ final class Snapshot {
                     }
                     if (!raw.has("type")) raw.addProperty("type",
                             Objects.requireNonNull(BuiltInRegistries.RECIPE_SERIALIZER.getKey(holder.value().getSerializer())).toString());
-                    bridge.manager(out,id,raw,slots);
+                    boolean special = holder.value().isSpecial() || holder.value() instanceof CustomRecipe;
+                    bridge.manager(out,id,raw,slots,special);
                 } catch (RuntimeException | LinkageError e) {
                     bridge.error(out,id,e);
                 }

@@ -16,6 +16,7 @@ final class Bridge {
     final Map<String,String> signatures = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
     private final Set<String> categoryIds = new HashSet<>();
+    private final Set<String> emptySpecialIds = new HashSet<>();
     final Set<String> displayIds = new HashSet<>();
     final JsonArray categories = new JsonArray();
 
@@ -116,12 +117,39 @@ final class Bridge {
         return RecipeOutputs.read(raw,slots,sync,droplets);
     }
 
+    static boolean informationalCategory(String id) {
+        if (id == null) return false;
+        int colon = id.indexOf(':');
+        String path = colon >= 0 ? id.substring(colon + 1) : id;
+        return switch (id) {
+            case "jei:information", "minecraft:fuel", "minecraft:compostable", "minecraft:grindstone" -> true;
+            default -> path.startsWith("tag_recipes");
+        };
+    }
+
+    private static boolean hasSlotContent(JsonArray slots, String role) {
+        for (JsonElement e : slots) {
+            JsonObject s = e.getAsJsonObject();
+            if (!role.equals(s.get("role").getAsString())) continue;
+            if (s.getAsJsonArray("entries").size() > 0 || s.has("tag") || "energy".equals(s.get("kind").getAsString()))
+                return true;
+        }
+        return false;
+    }
+
     void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots) throws IOException {
+        manager(out,id,raw,slots,false);
+    }
+
+    void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots, boolean special) throws IOException {
         String type = raw.get("type").getAsString();
+        JsonArray outputs = managerOutputs(raw,slots,false);
         String line = JSON.toJson(obj("id",id,"source","recipe_manager","id_origin","registry",
-                "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",managerOutputs(raw,slots,false)));
+                "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",outputs));
         types.put(id,type);
         if (slots.size()>0) signatures.putIfAbsent(signature(slots),type);
+        if (special && outputs.size() == 0 && !hasSlotContent(slots,"input") && !hasSlotContent(slots,"output"))
+            emptySpecialIds.add(id);
         out.write(line);
         out.newLine();
     }
@@ -146,7 +174,7 @@ final class Bridge {
                 if (!id.equals(type) && categoryIds.contains(type)) links.remove(i);
             }
         }
-        if (viewerSlots.isEmpty()) return;
+        if (viewerSlots.isEmpty() && emptySpecialIds.isEmpty()) return;
         Path updated = file.resolveSibling("recipes.tmp");
         try (BufferedReader in = Files.newBufferedReader(file);
              BufferedWriter out = Files.newBufferedWriter(updated)) {
@@ -155,11 +183,14 @@ final class Bridge {
             while ((line = in.readLine()) != null) {
                 JsonObject row = parser.parse(line).getAsJsonObject();
                 if (row.has("recipe_type")) {
-                    JsonArray slots = viewerSlots.remove(row.get("id").getAsString());
+                    String id = row.get("id").getAsString();
+                    JsonArray slots = viewerSlots.remove(id);
                     if (slots != null) {
                         row.add("slots",slots);
                         row.add("outputs",managerOutputs(row.getAsJsonObject("raw_json"),slots,true));
                         line = JSON.toJson(row);
+                    } else if (emptySpecialIds.contains(id)) {
+                        continue;
                     }
                 }
                 out.write(line);
@@ -298,8 +329,9 @@ final class Bridge {
                 }
                 return;
             }
-            // EMI also lists informational cards (e.g. fuel burn times) without products.
-            if (source.equals("emi") && outputs.size()==0) return;
+            // EMI and informational JEI cards do not produce craftable outputs.
+            if ((source.equals("emi") && outputs.size()==0)
+                    || (source.equals("jei") && informationalCategory(id))) return;
             if (inputs.size()==0 || outputs.size()==0) {
                 if (slots.size()==0) throw new IllegalArgumentException("Incomplete display");
                 warn(id+": incomplete viewer display");
