@@ -20,7 +20,7 @@ final class RecipeOutputs {
             slot.addProperty("chance",Double.parseDouble(match.group(1).replace(',','.'))/100.0);
     }
 
-    private static double chance(JsonObject result, JsonObject recipe, int index, JsonObject slot) {
+    static double chance(JsonObject result, JsonObject recipe, int index, JsonObject slot) {
         JsonElement value = field(result,"chance","probability");
         if (value == null && new JsonPrimitive("create:sequenced_assembly").equals(recipe.get("type")))
             value = field(result,"weight");
@@ -55,7 +55,8 @@ final class RecipeOutputs {
         List<JsonObject> remaining = new ArrayList<>();
         for (JsonElement e : slots) {
             JsonObject slot = e.getAsJsonObject();
-            if ("output".equals(slot.get("role").getAsString()) && slot.getAsJsonArray("entries").size()>0)
+            if ("output".equals(slot.get("role").getAsString()) && (slot.getAsJsonArray("entries").size()>0
+                    || slot.has("tag") || "energy".equals(slot.get("kind").getAsString())))
                 remaining.add(slot);
         }
 
@@ -64,10 +65,34 @@ final class RecipeOutputs {
         // reordered, absent or contain extra outputs, so consume matches by id.
         for (JsonElement element : results) {
             JsonObject result = element.isJsonObject() ? element.getAsJsonObject() : new JsonObject();
-            JsonElement key = element.isJsonPrimitive() ? element : field(result,"item","fluid","id");
+            if (result.has("kind") && !result.get("kind").isJsonPrimitive()) continue;
+            if (result.has("type") && result.has("amount") && !result.has("kind") && !result.has("item") && !result.has("fluid")
+                    && !result.has("chemical") && !result.has("gas") && !result.has("energy")) continue;
+            if (new JsonPrimitive("energy").equals(result.get("kind")) || result.has("energy")) {
+                for (var it = remaining.iterator(); it.hasNext();) {
+                    var slot = it.next();
+                    if (!"energy".equals(slot.get("kind").getAsString())) continue;
+                    outputs.add(obj("kind","energy","entries",new JsonArray(),"count",slot.get("count"),
+                            "chance",chance(result,raw,outputs.size(),slot)));
+                    it.remove();
+                    break;
+                }
+                continue;
+            }
+            JsonElement key = element.isJsonPrimitive() ? element : field(result,"item","fluid","chemical","gas","id");
             String kind = result.has("fluid") || FluidAmounts.isFluid(result) ? "fluid" : "item";
             if (key == null || !key.isJsonPrimitive()) continue;
+            if (result.has("kind")) {
+                kind = result.get("kind").getAsString();
+                if (!Set.of("item","fluid","chemical").contains(kind)) continue;
+            }
+            if (result.has("chemical") || result.has("gas")) kind = "chemical";
             String id = key.getAsString();
+            if (id.startsWith("#")) continue;
+            if (kind.equals("fluid") && !result.has("fluid") && !result.has("kind"))
+                for (var slot : remaining)
+                    if ("chemical".equals(slot.get("kind").getAsString())
+                            && new JsonPrimitive(id).equals(slot.get("id"))) kind = "chemical";
             if (!id.contains(":")) id = "minecraft:"+id;
             JsonObject match = null;
             for (JsonObject slot : remaining) {
@@ -96,12 +121,14 @@ final class RecipeOutputs {
             JsonObject result = element != null && element.isJsonObject() ? element.getAsJsonObject() : new JsonObject();
             double resolved = chance(result,raw,index,slot);
             if (syncSlots && (resolved != 1.0 || slot.has("chance"))) slot.addProperty("chance",resolved);
-            outputs.add(obj("kind",slot.get("kind"),"id",entries.get(0),"entries",entries,
-                    "count",slot.get("count"),"chance",resolved));
+            var output = obj("kind",slot.get("kind"),"entries",entries,"count",slot.get("count"),"chance",resolved);
+            if (slot.has("tag")) output.add("tag",slot.get("tag"));
+            else if (entries.size()>0) output.add("id",entries.get(0));
+            outputs.add(output);
         }
         for (JsonElement element : outputs) {
             JsonObject output = element.getAsJsonObject();
-            if ("fluid".equals(output.get("kind").getAsString())) output.add("amount",output.get("count"));
+            if (Set.of("fluid","chemical","energy").contains(output.get("kind").getAsString())) output.add("amount",output.get("count"));
         }
         return outputs;
     }

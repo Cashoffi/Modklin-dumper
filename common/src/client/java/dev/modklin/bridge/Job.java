@@ -34,6 +34,7 @@ final class Job {
         void collect(Bridge bridge, BufferedWriter out, List<Bridge.Category> backgrounds) throws IOException;
     }
     static Viewer viewer;
+    static java.util.function.BiConsumer<Fluid,JsonObject> fluidInfo;
     static Consumer<Fluid> fluidRenderer;
     static String loader, version;
     static final Map<String,String> mods = new HashMap<>();

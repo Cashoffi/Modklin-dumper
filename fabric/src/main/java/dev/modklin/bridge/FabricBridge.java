@@ -16,6 +16,18 @@ public final class FabricBridge implements ClientModInitializer {
         Job.loader = "fabric";
         loader.getAllMods().forEach(m -> Job.mods.put(m.getMetadata().getId(),m.getMetadata().getVersion().getFriendlyString()));
         Job.version = Job.mods.get("fabricloader");
+        Job.fluidInfo = (fluid,row) -> {
+            var variant = net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant.of(fluid);
+            row.addProperty("name",net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariantAttributes.getName(variant).getString());
+            var handler = FluidRenderHandlerRegistry.INSTANCE.get(fluid);
+            if (handler == null) return;
+            var mc = Minecraft.getInstance();
+            var pos = mc.player.blockPosition();
+            row.addProperty("tint",handler.getFluidColor(mc.level,pos,fluid.defaultFluidState()));
+            var sprites = handler.getFluidSprites(mc.level,pos,fluid.defaultFluidState());
+            if (sprites != null && sprites.length > 0 && sprites[0] != null)
+                row.addProperty("texture",sprites[0].contents().name().toString());
+        };
         Job.fluidRenderer = fluid -> {
             FluidRenderHandler handler = FluidRenderHandlerRegistry.INSTANCE.get(fluid);
             Minecraft mc = Minecraft.getInstance();

@@ -57,7 +57,7 @@ final class ReiViewer implements Job.Viewer {
                 for (Widget widget : widgets) if (widget instanceof Slot) {
                     Slot slot = (Slot)widget;
                     if (slot.getNoticeMark() == 0) continue;
-                    var row = add(layout,slot.getEntries(),slot.getNoticeMark(),slot.getBounds(),slot.isBackgroundEnabled());
+                    var row = add(bridge,layout,slot.getEntries(),slot.getNoticeMark(),slot.getBounds(),slot.isBackgroundEnabled());
                     if (row != null && slot.getNoticeMark()==2) {
                         try {
                             var tip = slot.getCurrentTooltip(TooltipContext.of(new me.shedaniel.math.Point(slot.getBounds().x+2,slot.getBounds().y+2),
@@ -68,8 +68,8 @@ final class ReiViewer implements Job.Viewer {
                     }
                 }
                 boolean hasInput = layout.has("input"), hasOutput = layout.has("output");
-                if (!hasInput) fallback(layout,display.getInputEntries(),true,bounds);
-                if (!hasOutput) fallback(layout,display.getOutputEntries(),false,bounds);
+                if (!hasInput) fallback(bridge,layout,display.getInputEntries(),true,bounds);
+                if (!hasOutput) fallback(bridge,layout,display.getOutputEntries(),false,bounds);
                 if (!hasInput || !hasOutput) bridge.partial("categories",id+": estimated slot positions");
                 Runnable background = () -> {
                     // Capture already maps logical pixels to the 2x framebuffer.
@@ -92,22 +92,25 @@ final class ReiViewer implements Job.Viewer {
         if (c.draw != null) backgrounds.add(c);
     }
 
-    private void fallback(ReiLayout layout,List<EntryIngredient> groups,boolean input,Rectangle bounds) {
+    private void fallback(Bridge bridge, ReiLayout layout,List<EntryIngredient> groups,boolean input,Rectangle bounds) {
         int n = 0;
         for (List<EntryStack<?>> group : groups) {
-            add(layout,group,input ? 1 : 2,new Rectangle(bounds.x+(input ? 2 : bounds.width-38)+n%2*18,
+            add(bridge,layout,group,input ? 1 : 2,new Rectangle(bounds.x+(input ? 2 : bounds.width-38)+n%2*18,
                     bounds.y+2+n/2*18,18,18),true);
             n++;
         }
     }
 
-    private com.google.gson.JsonObject add(ReiLayout layout,List<EntryStack<?>> group,int mark,Rectangle rect,boolean background) {
+    private com.google.gson.JsonObject add(Bridge bridge, ReiLayout layout,List<EntryStack<?>> group,int mark,Rectangle rect,boolean background) {
         List<String> entries = new ArrayList<>();
         String kind = "item";
         int count = 1;
         for (EntryStack<?> stack : group) {
             String id = key(stack);
-            if (id==null) continue;
+            if (id==null) {
+                if (!(stack.getValue() instanceof ItemStack)) bridge.warn("Unsupported REI entry "+stack.getType());
+                continue;
+            }
             entries.add(id);
             kind = stack.getValue() instanceof ItemStack ? "item" : "fluid";
             if (stack.getValue() instanceof ItemStack item) count = item.getCount();

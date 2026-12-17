@@ -96,7 +96,7 @@ abstract class JeiExport implements IModPlugin {
                 }
                 var view = layout.getRecipeSlotsView();
                 JsonArray slots = new JsonArray();
-                for (var slot : view.getSlotViews()) add(slots,slot,id,offsets.getOrDefault(slot,new ScreenPosition(0,0)));
+                for (var slot : view.getSlotViews()) add(bridge,slots,slot,id,offsets.getOrDefault(slot,new ScreenPosition(0,0)));
                 Runnable background = () -> {
                     var graphics = Capture.graphics();
                     if (bg == null) {
@@ -129,7 +129,7 @@ abstract class JeiExport implements IModPlugin {
         else bridge.partial("categories",id+": no drawable layout");
     }
 
-    private void add(JsonArray slots, IRecipeSlotView slot, String category, ScreenPosition offset) {
+    private void add(Bridge bridge, JsonArray slots, IRecipeSlotView slot, String category, ScreenPosition offset) {
         if (slot.getRole() == RecipeIngredientRole.RENDER_ONLY) return;
         if (!(slot instanceof IRecipeSlotDrawable drawable))
             throw new IllegalStateException("JEI slot without geometry");
@@ -137,7 +137,7 @@ abstract class JeiExport implements IModPlugin {
         boolean input = slot.getRole() != RecipeIngredientRole.OUTPUT;
         String kind = "item";
         List<String> entries = new ArrayList<>();
-        int count = 1;
+        long count = 1;
         for (var ingredient : slot.getAllIngredients().toList()) {
             Object value = ingredient.getIngredient();
             if (value instanceof ItemStack stack && !stack.isEmpty()) {
@@ -145,7 +145,21 @@ abstract class JeiExport implements IModPlugin {
                 count = stack.getCount();
             } else {
                 Liquid fluid = liquid(value,category);
-                if (fluid == null) continue;
+                if (fluid == null) {
+                    String chemical = Chemicals.id(value);
+                    if (chemical == null) {
+                        bridge.warn("Unsupported JEI ingredient in "+category);
+                        continue;
+                    }
+                    try {
+                        count = ((Number)value.getClass().getMethod("getAmount").invoke(value)).longValue();
+                        kind = "chemical";
+                        entries.add(chemical);
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        bridge.warn("JEI chemical: "+e);
+                    }
+                    continue;
+                }
                 kind = "fluid";
                 entries.add(fluid.id());
                 count = fluid.millibuckets();

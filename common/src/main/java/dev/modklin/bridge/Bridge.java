@@ -11,6 +11,7 @@ final class Bridge {
     static final String ITEM = "icons/items/<namespace>/<path>.png";
     static final String FLUID = "icons/fluids/<namespace>/<path>.png";
     final JsonObject manifest, caps;
+    final Set<String> chemicalIds = new HashSet<>();
     final Map<String,String> types = new HashMap<>();
     final Map<String,String> signatures = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
@@ -34,6 +35,10 @@ final class Bridge {
             boolean lines = section.equals("recipes") || section.equals("loot_tables");
             caps.add(section, obj("status","complete","file",section + (lines ? ".ndjson" : ".json")));
         }
+        caps.add("fluids",obj("status","ok","file","fluids.json"));
+        caps.add("chemicals",mods.containsKey("mekanism")
+                ? obj("status","ok","file","chemicals.json")
+                : obj("status","unavailable","reason","Mekanism is not installed"));
         caps.add("categories", obj("status","unavailable"));
         JsonArray list = new JsonArray();
         new TreeMap<>(mods).forEach((id,v) -> list.add(obj("id",id,"version",v)));
@@ -63,6 +68,14 @@ final class Bridge {
         return (kind.equals("fluid") ? FLUID : ITEM).replace("<namespace>",parts[0]).replace("<path>",parts[1]);
     }
 
+    void warn(String message) {
+        JsonObject recipes = caps.getAsJsonObject("recipes");
+        if (!recipes.has("warnings")) recipes.add("warnings",new JsonArray());
+        JsonArray warnings = recipes.getAsJsonArray("warnings");
+        JsonPrimitive warning = new JsonPrimitive(message);
+        if (warnings.size() < 100 && !warnings.contains(warning)) warnings.add(warning);
+    }
+
     void partial(String section, String reason) {
         JsonObject cap = caps.getAsJsonObject(section);
         cap.addProperty("status","partial");
@@ -70,10 +83,13 @@ final class Bridge {
     }
 
     static JsonObject slot(String kind, boolean input, int index, int x, int y, int w, int h,
-                           List<String> entries, int count) {
+                           List<String> entries, long count) {
         JsonObject slot = obj("kind",kind,"role",input ? "input" : "output","index",index,
                 "x",x,"y",y,"width",w,"height",h,"entries",entries,"count",count);
-        if ("fluid".equals(kind)) slot.addProperty("amount",count);
+        if (kind.equals("fluid") || kind.equals("chemical") || kind.equals("energy")) {
+            slot.addProperty("amount",count);
+            if (!entries.isEmpty()) slot.addProperty("id",entries.getFirst());
+        }
         return slot;
     }
 
@@ -84,7 +100,8 @@ final class Bridge {
             List<String> ids = new ArrayList<>();
             for (JsonElement id : s.getAsJsonArray("entries")) ids.add(id.getAsString());
             Collections.sort(ids);
-            if (ids.isEmpty()) continue;
+            if (s.has("tag")) ids.add("#"+s.get("tag").getAsString());
+            if (ids.isEmpty() && !"energy".equals(s.get("kind").getAsString())) continue;
             parts.add(s.get("kind").toString()+s.get("role")+s.get("count")+ids);
         }
         Collections.sort(parts);
@@ -94,6 +111,7 @@ final class Bridge {
     private JsonArray managerOutputs(JsonObject raw, JsonArray slots, boolean sync) {
         boolean create = raw.get("type").getAsString().startsWith("create:");
         boolean droplets = create && "fabric".equals(manifest.getAsJsonObject("loader").get("id").getAsString());
+        Resources.append(this,raw,slots,droplets);
         if (create) FluidAmounts.apply(raw,slots,droplets);
         return RecipeOutputs.read(raw,slots,sync,droplets);
     }
@@ -237,14 +255,25 @@ final class Bridge {
 
         void display(BufferedWriter out, String original, JsonArray slots, Runnable background,
                      int width, int height) throws IOException {
-            if (betterTemplate(slots) || (source.equals("emi") && draw == null && slots.size() == 0)) {
+            JsonArray positions = slots;
+            if (source.equals("emi")) {
+                // A mixed ingredient has one frame shared by several resource kinds.
+                positions = new JsonArray();
+                Set<Integer> seen = new HashSet<>();
+                for (var slot : slots)
+                    if (seen.add(slot.getAsJsonObject().get("index").getAsInt())) positions.add(slot);
+            }
+            if (betterTemplate(positions) || (source.equals("emi") && draw == null && slots.size() == 0)) {
                 row.addProperty("width",width);
                 row.addProperty("height",height);
                 JsonArray template = new JsonArray();
-                for (JsonElement e : slots) {
+                for (JsonElement e : positions) {
                     JsonObject pos = new JsonObject();
                     e.getAsJsonObject().entrySet().forEach(p -> {
-                        if (!p.getKey().equals("entries") && !p.getKey().equals("count") && !p.getKey().equals("chance") && !p.getKey().equals("amount")) pos.add(p.getKey(),p.getValue());
+                        switch (p.getKey()) {
+                            case "id","tag","entries","count","chance","amount" -> { }
+                            default -> pos.add(p.getKey(),p.getValue());
+                        }
                     });
                     template.add(pos);
                 }
@@ -254,7 +283,7 @@ final class Bridge {
             JsonArray inputs = new JsonArray(), outputs = new JsonArray();
             for (JsonElement e : slots) {
                 JsonObject s = e.getAsJsonObject();
-                if (s.getAsJsonArray("entries").size()==0) continue;
+                if (s.getAsJsonArray("entries").size()==0 && !s.has("tag") && !"energy".equals(s.get("kind").getAsString())) continue;
                 JsonArray target = s.get("role").getAsString().equals("output") ? outputs : inputs;
                 target.add(obj("kind",s.get("kind"),"entries",s.get("entries"),"count",s.get("count")));
             }
@@ -271,7 +300,11 @@ final class Bridge {
             }
             // EMI also lists informational cards (e.g. fuel burn times) without products.
             if (source.equals("emi") && outputs.size()==0) return;
-            if (inputs.size()==0 || outputs.size()==0) throw new IllegalArgumentException("Incomplete display");
+            if (inputs.size()==0 || outputs.size()==0) {
+                if (slots.size()==0) throw new IllegalArgumentException("Incomplete display");
+                warn(id+": incomplete viewer display");
+                if (outputs.size()==0) return;
+            }
             String key = signature(slots);
             if ((original == null || id.equals("minecraft:crafting")) && signatures.containsKey(key)) {
                 link(signatures.get(key));

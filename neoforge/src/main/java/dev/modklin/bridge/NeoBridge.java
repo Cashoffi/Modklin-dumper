@@ -19,6 +19,14 @@ public final class NeoBridge {
             try { Job.viewer = new EmiViewer(false); }
             catch (LinkageError e) { org.apache.logging.log4j.LogManager.getLogger("Modklin").warn("EMI unavailable",e); }
         }
+        Job.fluidInfo = (fluid,row) -> {
+            var stack = new FluidStack(fluid,1000);
+            row.addProperty("name",fluid.getFluidType().getDescription(stack).getString());
+            var client = IClientFluidTypeExtensions.of(fluid);
+            row.addProperty("tint",client.getTintColor(stack));
+            var texture = client.getStillTexture(stack);
+            if (texture != null) row.addProperty("texture",texture.toString());
+        };
         Job.fluidRenderer = fluid -> {
             var stack = new FluidStack(fluid,1000);
             var client = IClientFluidTypeExtensions.of(fluid);

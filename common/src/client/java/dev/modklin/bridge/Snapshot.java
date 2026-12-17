@@ -72,9 +72,40 @@ final class Snapshot {
                         "icon_item",item(tab.getIconItem()),"entries",entries));
             } catch (RuntimeException | LinkageError e) { bridge.partial("creative_tabs",e.toString()); }
         }
+        try {
+            materials("fluids",BuiltInRegistries.FLUID,Job.fluidInfo);
+        } catch (RuntimeException | LinkageError e) {
+            bridge.caps.add("fluids",obj("status","unavailable","reason",e.toString()));
+        }
+        if (Job.mods.containsKey("mekanism")) {
+            try {
+                materials("chemicals",Chemicals.registry(),Chemicals::describe);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                bridge.caps.add("chemicals",obj("status","unavailable","reason",e.toString()));
+            }
+        }
         Publisher.json(dir,"registries.json",registry);
         Publisher.json(dir,"names.json",names);
         Publisher.json(dir,"creative_tabs.json",tabs);
+    }
+
+    private <T> void materials(String section, Registry<T> values,
+                               java.util.function.BiConsumer<T,JsonObject> describe) throws IOException {
+        JsonArray rows = new JsonArray();
+        for (var entry : values.entrySet()) {
+            String id = entry.getKey().location().toString();
+            if (section.equals("chemicals")) bridge.chemicalIds.add(id);
+            var row = obj("id",id,"name",id,"tags",new JsonArray(),"tint",-1,"texture",null);
+            rows.add(row);
+            try {
+                values.wrapAsHolder(entry.getValue()).tags().map(t -> t.location().toString())
+                        .sorted().forEach(row.getAsJsonArray("tags")::add);
+                describe.accept(entry.getValue(),row);
+            } catch (RuntimeException | LinkageError e) {
+                bridge.partial(section,id+": "+e);
+            }
+        }
+        Publisher.json(dir,section+".json",rows);
     }
 
     private <T> void tags(JsonArray rows, String kind, Registry<T> registry) {

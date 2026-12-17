@@ -17,6 +17,82 @@ public class BridgeTest {
         return new JsonParser().parse(line).getAsJsonObject();
     }
 
+    @Test public void rotaryRecipeDistinguishesIdenticalRegistryKeys() throws IOException {
+        String steam = "mekanism:steam";
+        b.chemicalIds.add(steam);
+        var raw = obj("type","mekanism:rotary","chemical_input",obj("chemical",steam,"amount",1),
+                "chemical_output",obj("id",steam,"amount",1),"fluid_input",obj("tag","c:steam","amount",1),
+                "fluid_output",obj("id",steam,"amount",1));
+        var data = new StringWriter();
+        try (var writer = new BufferedWriter(data)) { b.manager(writer,"demo:rotary",raw,new JsonArray()); }
+        var recipe = parse(data.toString());
+        var slots = recipe.getAsJsonArray("slots");
+        assertEquals(4,slots.size());
+        assertEquals("c:steam",slots.get(2).getAsJsonObject().get("tag").getAsString());
+        var outputs = recipe.getAsJsonArray("outputs");
+        assertEquals(2,outputs.size());
+        assertEquals("chemical",outputs.get(0).getAsJsonObject().get("kind").getAsString());
+        assertEquals("fluid",outputs.get(1).getAsJsonObject().get("kind").getAsString());
+    }
+
+    @Test public void viewerLayoutKeepsMachineResourcesAndSkipsUnknownStacks() throws IOException {
+        var raw = obj("type","demo:machine","energy_input",900,
+                "chemical_input",obj("chemical","demo:gas","amount",7),
+                "outputs",List.of(obj("type","demo:custom","id","demo:unknown","amount",42),
+                        obj("id","demo:gas","amount",2,"chance",1.1)));
+        b.chemicalIds.add("demo:gas");
+        var file = temp.newFile().toPath();
+        try (var writer = Files.newBufferedWriter(file)) {
+            b.manager(writer,"demo:recipe",raw,new JsonArray());
+            JsonArray display = new JsonArray();
+            display.add(Bridge.slot("chemical",false,0,20,10,16,16,List.of("demo:gas"),2));
+            b.new Category("jei","demo:machine","Machine",60,40).display(writer,"demo:recipe",display);
+        }
+        b.applyLayouts(file);
+        var recipe = parse(Files.readString(file));
+        assertEquals(3,recipe.getAsJsonArray("slots").size());
+        var outputs = recipe.getAsJsonArray("outputs");
+        assertEquals(1,outputs.size());
+        assertEquals("chemical",outputs.get(0).getAsJsonObject().get("kind").getAsString());
+        assertEquals(1.1,outputs.get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+        assertEquals("complete",b.caps.getAsJsonObject("recipes").get("status").getAsString());
+        assertTrue(b.caps.getAsJsonObject("recipes").has("warnings"));
+    }
+
+    @Test public void optionalRegistriesAndMachineSlots() throws IOException {
+        assertEquals(1,b.manifest.get("bridge_schema_version").getAsInt());
+        assertEquals("ok",b.caps.getAsJsonObject("fluids").get("status").getAsString());
+        var absent = b.caps.getAsJsonObject("chemicals");
+        assertEquals("unavailable",absent.get("status").getAsString());
+        assertTrue(absent.get("reason").getAsString().contains("Mekanism"));
+        var raw = obj("type","demo:machine","inputs",List.of(
+                obj("fluid","minecraft:water","amount",500),obj("chemical","#c:oxygen","amount",42),
+                obj("kind","custom","amount",3)),"energy",5000000000L,
+                "outputs",List.of(obj("chemical","mekanism:steam","amount",10,"chance",2.5),
+                        obj("kind","energy","amount",300),obj("fluid","demo:oil","amount",80)));
+        var data = new StringWriter();
+        try (var writer = new BufferedWriter(data)) { b.manager(writer,"demo:steam",raw,new JsonArray()); }
+        var recipe = parse(data.toString());
+        assertEquals(raw,recipe.get("raw_json"));
+        var slots = recipe.getAsJsonArray("slots");
+        assertEquals(6,slots.size());
+        assertEquals("minecraft:water",slots.get(0).getAsJsonObject().get("id").getAsString());
+        assertEquals(500,slots.get(0).getAsJsonObject().get("amount").getAsInt());
+        assertEquals("c:oxygen",slots.get(1).getAsJsonObject().get("tag").getAsString());
+        assertEquals(5000000000L,slots.get(2).getAsJsonObject().get("amount").getAsLong());
+        var outputs = recipe.getAsJsonArray("outputs");
+        assertEquals(3,outputs.size());
+        assertEquals("chemical",outputs.get(0).getAsJsonObject().get("kind").getAsString());
+        assertEquals(2.5,outputs.get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+        assertTrue(b.caps.getAsJsonObject("recipes").has("warnings"));
+        boolean energy = false;
+        for (var output : outputs) if ("energy".equals(output.getAsJsonObject().get("kind").getAsString())) {
+            assertEquals(300,output.getAsJsonObject().get("amount").getAsInt());
+            energy = true;
+        }
+        assertTrue(energy);
+    }
+
     @Test public void assemblyKeepsWeightsAndComponents() throws IOException {
         var raw = obj("type","create:sequenced_assembly","results",List.of(
                 obj("id","demo:gear","components",obj("minecraft:damage",3),"chance",120),
