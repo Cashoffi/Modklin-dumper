@@ -2,7 +2,16 @@
   "schemaVersion": 1,
   "id": "modklin_bridge",
   "version": "0.1.0+mc1.18.2",
-  "name": "Modklin Bridge",
+  "name": "Modklin Dumper",
+  "description": "Export recipes, tags and item icons from your Minecraft pack to Modklin.",
+  "authors": ["Cashoffi"],
+  "license": "GPL-3.0",
+  "icon": "assets/modklin_bridge/icon.png",
+  "contact": {
+    "homepage": "https://github.com/Cashoffi/Modklin-dumper",
+    "sources": "https://github.com/Cashoffi/Modklin-dumper",
+    "issues": "https://github.com/Cashoffi/Modklin-dumper/issues"
+  },
   "environment": "client",
   "entrypoints": {
     "client": ["dev.modklin.bridge.FabricBridge"],
