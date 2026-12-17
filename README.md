@@ -1,72 +1,32 @@
-# Modklin Bridge 0.1.0 для Minecraft 1.12.2
+# ![Modklin](src/main/resources/assets/modklin_bridge/icon.png) Modklin Dumper · Minecraft 1.12.2
 
-Клиентский мод для Forge 14.23.5.2860 экспортирует данные мира для десктопного Modklin по контракту Bridge v1.
+**English** · [Русский](README.ru.md) · [Releases](https://github.com/Cashoffi/Modklin-dumper/releases) · [Other versions](https://github.com/Cashoffi/Modklin-dumper#choose-a-build) · [Report a problem](https://github.com/Cashoffi/Modklin-dumper/issues)
 
-## Сборка
+**For [Modklin](https://github.com/Cashoffi/Modklin) users.** This client mod takes a snapshot of the recipes, tags and icons in your Minecraft **1.12.2** instance. Open that instance in the desktop editor to see what your pack actually loaded.
 
-Запускайте Gradle Wrapper 8.14.3 на JDK 17 или 21. ForgeGradle 6.0.54 использует MCP stable 39. Для компиляции и тестов нужен JDK 8. Если он не установлен, Gradle скачает его через Foojay. Для первой сборки нужен интернет.
+## Choose one JAR
 
-```sh
-./gradlew clean build
-```
+Use Java **8** and match the last part of the filename to your loader. The table lists build dependencies. In-game coverage depends on the pack.
 
-В PowerShell используйте `.\gradlew.bat clean build`. Готовый файл после `reobfJar` находится в `build/libs/modklin-bridge-0.1.0+mc1.12.2-forge.jar`.
-
-## Экспорт
-
-1. Скопируйте JAR в папку `mods` клиента и запустите Forge 1.12.2.
-2. Войдите в мир и выполните `/modklin dump`. Сбор реестров и рецептов синхронный. Иконки и фоны обрабатываются порциями в конце кадров. Дождитесь сообщения о завершении.
-3. Откройте `.modklin/dump/manifest.json` в каталоге игры. Для одиночного мира ожидается `integrated_server`, для подключения к серверу — `client`. Данные ограничены тем, что доступно клиенту.
-
-| Файл | Данные |
-| --- | --- |
-| `registries.json` | Предметы с реальными ID и метаданными, блоки, сущности, биомы и жидкости |
-| `tags.json` | Группы OreDictionary. Значение 32767 хранится с `meta_wildcard: true` |
-| `names.json`, `creative_tabs.json` | Названия на языке клиента и содержимое вкладок |
-| `recipes.ndjson` | Рецепты верстака, печки и машин JEI, варианты ингредиентов и слоты. У печки и машин синтетические ID |
-| `loot_tables.ndjson` | Идентификаторы таблиц из `LootTableList.getAll()` |
-
-Поле `raw_json` описывает восстановленные данные рецепта. Источник верстака обозначен как `forge_registry`. Для динамических рецептов без статического результата возможны записи с `encoding_error` и статус секции `partial`.
-
-## Иконки
-
-В `manifest.json` секция `capabilities.icons` содержит `size: 64`, статус `complete` или `partial` и три шаблона. Все пути отсчитываются от `.modklin/dump/`. PNG имеют размер 64×64.
-
-| Поле | Условие | Шаблон |
+| Loader | File ending | Optional recipe viewer |
 | --- | --- | --- |
-| `item_pattern` | `legacy_meta == 0` | `icons/items/<namespace>/<path>.png` |
-| `item_meta_pattern` | `legacy_meta > 0` | `icons/items/<namespace>/<path>__meta_<meta>.png` |
-| `fluid_pattern` | Жидкость | `icons/fluids/<namespace>/<path>.png` |
+| Forge 14.23.5.2860 | `-forge.jar` | JEI 4 |
 
-Для `minecraft:leaves` с метаданными 3 путь равен `icons/items/minecraft/leaves__meta_3.png`. Метаданные записываются десятичным числом. Для нескольких вариантов NBT одной пары ID и метаданных берётся первый из `registries.json`. Для ID жидкости без пространства имён используется `minecraft`, например `icons/fluids/minecraft/water.png`. Жидкость рисуется по неподвижной текстуре с цветом Forge.
+The viewer adds machine layouts and backgrounds. You can export basic game data without one. Items with the same ID can have different metadata. The export keeps their variants and icons separate.
 
-Полный экспорт повторно использует непустые PNG иконок через жёсткие ссылки или копирование. После смены ресурспака выполните `/modklin dump icons`. Команда заново рисует иконки по сохранённому реестру и заменяет только `icons/` и манифест. Сначала нужен полный дамп. При изменении состава модов обновите полный дамп перед перерисовкой.
+## From Minecraft to Modklin
 
-## Категории JEI 4
+1. Place one matching JAR in the instance’s `mods` folder.
+2. Open a single-player world in the pack. Back up any snapshot you want to keep. A full export replaces `.modklin/dump/` in the game folder.
+3. Enter `/modklin dump` in chat and keep the world open until the completion message appears.
+4. Open the same instance in Modklin. After changing mods or recipes, repeat the full export.
 
-При полном дампе мост обходит все видимые категории. Для верстака и печки используются записи Forge без дублей. Для остальных категорий `source` равен `jei`, а `category_id` хранит исходный UID. Поля `recipe_type`, `raw_json.type` и элемент `recipe_types` совпадают. Если в UID нет двоеточия, к типу добавляется префикс `jei:`. Синтетический ID зависит от UID и позиции рецепта в списке JEI.
+**Changed a resource pack?** Run `/modklin dump icons` after the first snapshot to redraw only the icons.
 
-В `raw_json.ingredients` и `raw_json.results` каждый занятый слот содержит варианты `entries`. Для жидкости `count` задаёт объём в мБ. Имя `ore` восстанавливается только при точном совпадении нескольких разных вариантов без NBT с единственной группой OreDictionary. Если JEI уже раскрыл wildcard в список метаданных, сохраняются предоставленные варианты. При отсутствии входа или выхода либо ошибке чтения вместо рецепта записывается строка со `status: "error"` и `encoding_error`. Секция получает статус `partial`.
+**Missing data?** Check `capabilities` in `.modklin/dump/manifest.json`. If machine categories are missing, check the viewer version above and run a full export again.
 
-JEI 4.16–4.24 устанавливается отдельно на клиенте по желанию. Без JEI у `capabilities.categories` статус `unavailable`. При доступном API секция содержит `file: "categories.json"` и статус `complete` или `partial`.
+## Build from source
 
-`categories.json` — массив видимых категорий JEI. Каждая запись содержит `id`, `title`, логические размеры `width` и `height`, `icon_item` (стек или `null`), `workstations` (катализаторы с `id` и для предметов `legacy_meta`), `recipe_types`, `slots` и `background_png`.
+Use JDK 17 + JDK 8. Run `sh gradlew clean build` on Linux or `.\gradlew.bat clean build` in Windows PowerShell. Look for `modklin-bridge-<version>+mc1.12.2-<loader>.jar` in `build/libs/`.
 
-- Сопоставляйте поле `recipe_type` из `recipes.ndjson` со списком `recipe_types`. Типы `minecraft:crafting_shaped` и `minecraft:crafting_shapeless` относятся к `minecraft.crafting`, тип `minecraft:smelting` к `minecraft.smelting`.
-- Слоты первого рецепта содержат `kind` (`item` или `fluid`), индекс JEI `index`, `role` (`input` или `output`), `x`, `y`, `width`, `height`. У машин с динамической раскладкой другие рецепты могут отличаться.
-- `background_png` указывает на `backgrounds/<index>_<sanitized_id>.png`. Индекс начинается с нуля, символы вне `[A-Za-z0-9._-]` заменяются на `_`. Фон содержит один кадр с дополнительной графикой категории без отрисовки содержимого слотов. Для наложения на исходный PNG умножайте координаты от левого верхнего угла и размеры слотов на 2. При сбое фон равен `null`, экспорт продолжается.
-
-## Карта классов
-
-Код находится в `src/main/java/dev/modklin/bridge`.
-
-- `ModklinBridge` регистрирует клиентскую команду и выводит переводимые сообщения.
-- `RenderJob` обрабатывает очередь иконок и категорий в `RenderTickEvent`.
-- `Capture` рисует в прозрачный Framebuffer и записывает PNG.
-- `JeiPlugin` получает реестр JEI, извлекает слоты и рисует фоны.
-- `Snapshot` читает реестры, вкладки, названия, группы руд и таблицы лута.
-- `Recipes` собирает строки NDJSON для верстака и печки.
-- `Bridge` формирует манифест и JSON-записи Bridge v1.
-- `Publisher` готовит каталог `pending-*` и публикует дамп. Если Windows запрещает переименование каталога, заменяет файлы по отдельности и переносит манифест последним.
-
-Тесты `BridgeTest` лежат в `src/test/java`.
+[GPLv3](LICENSE) · Cashoffi
