@@ -1,65 +1,33 @@
-# Modklin Bridge для Minecraft 1.18.2
+# ![Modklin](common/src/main/resources/assets/modklin_bridge/icon.png) Modklin Dumper · Minecraft 1.18.2
 
-Клиентский мод выгружает данные открытого мира в `.modklin/dump/` в каталоге игры. Для полного снимка откройте одиночный мир с нужным набором модов и датапаков.
+**English** · [Русский](README.ru.md) · [Releases](https://github.com/Cashoffi/Modklin-dumper/releases) · [Other versions](https://github.com/Cashoffi/Modklin-dumper#choose-a-build) · [Report a problem](https://github.com/Cashoffi/Modklin-dumper/issues)
 
-## Совместимость и установка
+**For [Modklin](https://github.com/Cashoffi/Modklin) users.** This client mod takes a snapshot of the recipes, tags and icons in your Minecraft **1.18.2** instance. Open that instance in the desktop editor to see what your pack actually loaded.
 
-| Minecraft | Загрузчик сборки | Обязательные зависимости | Опциональный просмотрщик |
+## Choose one JAR
+
+Use Java **17** and match the last part of the filename to your loader. The table lists build dependencies. In-game coverage depends on the pack.
+
+| Loader | File ending | Fabric API | Optional recipe viewer |
 | --- | --- | --- | --- |
-| 1.18.2 | Forge 40.2.21 | Java 17 | JEI 9.7.2.281 |
-| 1.18.2 | Fabric Loader 0.16.14 | Java 17, Fabric API 0.77.0+1.18.2 | JEI 10.2.1.1002 или REI 8.4.737 с зависимостями |
+| Forge 40.2.21 | `-forge.jar` | — | JEI 9 |
+| Fabric Loader 0.16.14 | `-fabric.jar` | 0.77.0+1.18.2 | JEI 10.2 / REI 8 |
 
-Поместите в `mods` только JAR своего загрузчика. Версии в таблице указывают зависимости сборки. Без просмотрщика остаются доступны реестры, переводы, вкладки, теги, рецепты RecipeManager, таблицы добычи и иконки. Статус категорий будет `unavailable`.
+The viewer adds machine layouts and backgrounds. You can export basic game data without one. The JEI versions differ by loader. On Fabric, JEI takes priority over REI when both are installed.
 
-На Fabric приоритет имеет JEI. Он загружает плагин через `jei_mod_plugin`. Если JEI отсутствует, используется REI. Для выгрузки фонов и названий станций после установки просмотрщика выполните полный `/modklin dump`. В `categories.json` проверьте типы верстака и категории установленных модов, например Create.
+## From Minecraft to Modklin
 
-## Команды
+1. Place one matching JAR in the instance’s `mods` folder. Install Fabric API if you use Fabric.
+2. Open a single-player world in the pack. Back up any snapshot you want to keep. A full export replaces `.modklin/dump/` in the game folder.
+3. Enter `/modklin dump` in chat and keep the world open until the completion message appears.
+4. Open the same instance in Modklin. After changing mods or recipes, repeat the full export.
 
-- `/modklin dump` собирает новый снимок и повторно использует готовые PNG иконок. Дождитесь сообщения о завершении, оставив мир открытым и интерфейс видимым.
-- `/modklin dump icons` заново рисует иконки по реестрам предыдущего снимка. Остальные секции сохраняются. Используйте после смены ресурспака.
-- При сообщении о неполном дампе проверьте `capabilities` в манифесте и строки `encoding_error` в файле рецептов.
+**Changed a resource pack?** Run `/modklin dump icons` after the first snapshot to redraw only the icons.
 
-## Bridge v1
+**Missing data?** Check `capabilities` in `.modklin/dump/manifest.json`. If machine categories are missing, check the viewer version above and run a full export again.
 
-| Файл | Данные |
-| --- | --- |
-| `manifest.json` | Версия схемы 1, Minecraft, загрузчик, моды, сторона и статусы секций |
-| `registries.json` | Предметы, блоки, жидкости, типы и сериализаторы рецептов с плоскими ID |
-| `tags.json` | Теги предметов, блоков и жидкостей из датапаков. Поле `id` содержит `namespace:path`, поле `tag` содержит `#namespace:path` |
-| `names.json`, `creative_tabs.json` | Имена предметов на языке клиента и состав вкладок |
-| `recipes.ndjson` | Записи RecipeManager и дополнительные рецепты JEI или REI |
-| `loot_tables.ndjson` | ID таблиц добычи и доступные JSON из активных пакетов |
-| `categories.json` | Категории просмотрщика, станции, размеры, слоты и пути к фонам |
-| `icons/{items,fluids}/<namespace>/<path>.png` | PNG 64×64 |
-| `backgrounds/<index>_<sanitized_id>.png` | Фон категории с прозрачностью в масштабе 2× |
+## Build from source
 
-Поле `tag_system` имеет значение `registry_tags`, которое принимает парсер Bridge v1 приложения Modklin. Поле `recipe_types` связывает категории с `raw_json.type`. Для рецептов без файла в датапаке мод восстанавливает данные через API рецепта. Специфичные параметры скриптов могут быть недоступны. На удалённом сервере клиент получает только синхронизированные рецепты и теги. Секции рецептов и добычи отмечаются как неполные.
+Use JDK 17. Run `sh gradlew clean build` on Linux or `.\gradlew.bat clean build` in Windows PowerShell. Look for `modklin-bridge-<version>+mc1.18.2-<loader>.jar` in each loader’s `build/libs/` folder.
 
-Совпадение ID с RecipeManager сохраняет исходную запись. Для модовых рецептов просмотрщик может дополнить её слотами жидкостей и выходов. Для дисплея без ID сравниваются состав, роли и количества содержимого слотов. Два разных процесса с одинаковыми входами и выходами могут совпасть. Фон и схема категории берутся из одной раскладки. В динамических интерфейсах позиции могут меняться. Если REI не пометил входы и выходы, используются данные дисплея и расчётные координаты со статусом `partial`.
-
-Поле `outputs[].chance` хранит множитель. Например, `0.25` означает 25%, а `2.5` даёт два гарантированных выхода и 50% шанса на третий. При замене раскладки сохраняются `raw_json` и шансы из датапака. Если шанс отсутствует, мод ищет процент в подсказке выхода, затем использует `1.0`. Подсказки с несколькими процентами могут быть неоднозначны. Фон JEI включает отрисовку первого рецепта категории.
-
-## Сборка
-
-Запустите Gradle Wrapper на JDK 17.
-
-```sh
-./gradlew clean build
-```
-
-В PowerShell выполните `.\gradlew.bat clean build`.
-
-- `forge/build/libs/modklin-bridge-0.1.0+mc1.18.2-forge.jar`
-- `fabric/build/libs/modklin-bridge-0.1.0+mc1.18.2-fabric.jar`
-
-В `common/src/main` находятся контракт, публикация и переводы. Оба загрузчика компилируют `common/src/client` с командами, сбором данных и рендером. Модуль `forge` использует ForgeGradle с официальными именами Mojang. Модуль `fabric` использует Fabric Loom. Просмотрщики подключены через compileOnly. Тест `:fabric:jeiTest` отдельно загружает плагин с JEI без REI, а `:fabric:test` проверяет запуск кода выбора без обоих просмотрщиков.
-
-## Обновление дампа
-
-После установки исправления ориентации выполните полный `/modklin dump`. При первом запуске старые иконки без отметки `origin: top_left` будут перерисованы. Команда для одних иконок сохраняет прежние фоны. Для верстака проверяйте `minecraft:crafting_shaped` и `minecraft:crafting_shapeless` в `recipe_types`. В JEI 9 фон берётся из категории. Для категорий JEI 10.81 без статического фона экспортируется раскладка с виджетами и пустыми слотами.
-
-## Проверка в игре
-
-1. Для каждого загрузчика выполните полный дамп без просмотрщика. Проверьте статус категорий, теги, рецепты верстака, печей, камнереза и кузнечного стола.
-2. Установите просмотрщик и мод с машиной. Сверьте слоты жидкостей, количества, отсутствие повторных ID и фон в десктопном Modklin.
-3. Проверьте русский и английский вывод команд. Повторите выгрузку иконок и сравните содержимое файлов рецептов и категорий до и после.
+[GPLv3](LICENSE) · Cashoffi
