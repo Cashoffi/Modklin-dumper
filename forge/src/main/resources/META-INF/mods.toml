@@ -1,13 +1,17 @@
 modLoader="javafml"
 loaderVersion="[47,48)"
 license="GPL-3.0"
+issueTrackerURL="https://github.com/Cashoffi/Modklin-dumper/issues"
 
 [[mods]]
 modId="modklin_bridge"
 version="0.1.0+mc1.20.1"
 displayTest="IGNORE_ALL_VERSION"
-displayName="Modklin Bridge"
-description="Bridge v1 client export for Modklin"
+displayName="Modklin Dumper"
+authors="Cashoffi"
+displayURL="https://github.com/Cashoffi/Modklin-dumper"
+logoFile="assets/modklin_bridge/icon.png"
+description="Export recipes, tags and item icons from your Minecraft pack to Modklin."
 
 [[dependencies.modklin_bridge]]
 modId="minecraft"
