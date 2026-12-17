@@ -13,6 +13,42 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class EmiViewerTest {
+    @Test public void ingredientCategoryExpandsVariantsAndSkipsBrokenKeys() throws IOException {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        var bridge = new Bridge("fabric","test",Map.of(),true);
+        var broken = new ItemEmiStack(Items.STICK.getDefaultInstance()) {
+            @Override public Object getKey() { throw new IllegalStateException("custom stack"); }
+        };
+        var wrapper = new ListEmiIngredient(List.of(EmiStack.of(Fluids.WATER),broken,
+                EmiStack.of(Fluids.LAVA),EmiStack.of(Items.DIAMOND)),81000);
+        var groups = EmiViewer.variants(bridge,wrapper);
+        assertEquals(List.of("minecraft:water","minecraft:lava"),groups.get("fluid"));
+        assertEquals(List.of("minecraft:diamond"),groups.get("item"));
+        assertTrue(bridge.caps.getAsJsonObject("recipes").has("warnings"));
+        var category = bridge.new Category("emi","emi:ingredient","Ingredient",0,0);
+        var recipe = new EmiRecipe() {
+            public EmiRecipeCategory getCategory() { return null; }
+            public ResourceLocation getId() { return null; }
+            public List<EmiIngredient> getInputs() { return List.of(wrapper); }
+            public List<EmiStack> getOutputs() { return List.of(); }
+            public int getDisplayWidth() { return 64; }
+            public int getDisplayHeight() { return 20; }
+            public void addWidgets(WidgetHolder holder) {
+                holder.addSlot(wrapper,0,0);
+                holder.addSlot(new ListEmiIngredient(List.of(EmiStack.of(Fluids.WATER),broken,
+                        EmiStack.of(Fluids.LAVA)),81000),20,0);
+            }
+        };
+        var data = new StringWriter();
+        try (var writer = new BufferedWriter(data)) { new EmiViewer(true).display(bridge,category,writer,recipe); }
+        assertEquals("",data.toString());
+        assertNotNull(category.draw);
+        var template = category.row.getAsJsonArray("slots");
+        assertEquals(2,template.size());
+        assertEquals("fluid",template.get(1).getAsJsonObject().get("kind").getAsString());
+    }
+
     @Test public void standaloneWidgetsKeepGeometryRolesAmountsAndChances() throws Exception {
         assertNull(getClass().getResource("/mezz/jei/api/IModPlugin.class"));
         net.minecraft.SharedConstants.tryDetectVersion();

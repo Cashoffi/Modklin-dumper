@@ -9,6 +9,7 @@ import dev.emi.emi.api.widget.*;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.util.*;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.material.Fluid;
 
@@ -46,6 +47,52 @@ final class EmiViewer implements Job.Viewer {
         }
     }
 
+    static Map<String,List<String>> variants(Bridge bridge, EmiIngredient ingredient) {
+        return variants(bridge,ingredient,Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static Map<String,List<String>> variants(Bridge bridge, EmiIngredient ingredient, Set<EmiIngredient> seen) {
+        Map<String,List<String>> groups = new LinkedHashMap<>();
+        if (!seen.add(ingredient) || seen.size() > 64) {
+            bridge.warn("Recursive EMI ingredient");
+            return groups;
+        }
+        try {
+            for (var stack : ingredient.getEmiStacks()) {
+                try {
+                    if (stack.isEmpty()) continue;
+                    Object key = stack.getKey();
+                    String kind, id;
+                    if (key instanceof Item item) {
+                        kind = "item";
+                        id = BuiltInRegistries.ITEM.getResourceKey(item).orElseThrow().location().toString();
+                    } else if (key instanceof Fluid fluid) {
+                        kind = "fluid";
+                        id = BuiltInRegistries.FLUID.getResourceKey(fluid).orElseThrow().location().toString();
+                    } else if (key instanceof EmiIngredient nested && nested != stack && nested != ingredient) {
+                        variants(bridge,nested,seen).forEach((k,v) -> groups.computeIfAbsent(k,x -> new ArrayList<>()).addAll(v));
+                        continue;
+                    } else {
+                        kind = "chemical";
+                        id = Chemicals.id(key);
+                        if (id == null) {
+                            bridge.warn("Unsupported EMI stack "+stack.getClass().getName());
+                            continue;
+                        }
+                    }
+                    var entries = groups.computeIfAbsent(kind,k -> new ArrayList<>());
+                    if (!entries.contains(id)) entries.add(id);
+                } catch (RuntimeException | LinkageError e) {
+                    bridge.warn("EMI stack: "+e);
+                }
+            }
+        } catch (RuntimeException | LinkageError e) {
+            bridge.warn("EMI ingredient: "+e);
+        }
+        seen.remove(ingredient);
+        return groups;
+    }
+
     @Override public void collect(Bridge bridge, BufferedWriter out, List<Bridge.Category> backgrounds)
             throws IOException {
         var manager = EmiApi.getRecipeManager();
@@ -53,18 +100,19 @@ final class EmiViewer implements Job.Viewer {
             String id = category.getId().toString();
             try {
                 var c = bridge.new Category("emi",id,category.getName().getString(),0,0);
-                if (category.icon instanceof EmiStack icon && icon.getKey() instanceof Item)
-                    c.row.addProperty("icon_item",icon.getId().toString());
+                if (category.icon instanceof EmiStack icon) {
+                    var items = variants(bridge,icon).get("item");
+                    if (items != null) c.row.addProperty("icon_item",items.getFirst());
+                }
                 for (var station : manager.getWorkstations(category)) {
-                    for (var stack : station.getEmiStacks()) {
-                        if (stack.isEmpty()) continue;
-                        String key = stack.getId().toString();
-                        String kind = stack.getKey() instanceof Fluid ? "fluid" : "item";
-                        var entry = Bridge.obj("kind",kind,"id",key);
-                        if (!c.stations.contains(entry)) c.stations.add(entry);
-                        if (kind.equals("item") && c.row.get("icon_item").isJsonNull())
-                            c.row.addProperty("icon_item",key);
-                    }
+                    variants(bridge,station).forEach((kind,keys) -> {
+                        for (String key : keys) {
+                            var entry = Bridge.obj("kind",kind,"id",key);
+                            if (!c.stations.contains(entry)) c.stations.add(entry);
+                            if (kind.equals("item") && c.row.get("icon_item").isJsonNull())
+                                c.row.addProperty("icon_item",key);
+                        }
+                    });
                 }
                 int index = 0;
                 for (var recipe : manager.getRecipes(category)) {
@@ -73,7 +121,8 @@ final class EmiViewer implements Job.Viewer {
                     catch (RuntimeException | LinkageError e) { bridge.error(out,id+"/"+index,e); }
                 }
                 if (c.draw != null) backgrounds.add(c);
-                else bridge.partial("categories",id+": no drawable layout");
+                else if (!id.equals("emi:ingredient") && index > 0)
+                    bridge.partial("categories",id+": no drawable layout");
             } catch (RuntimeException | LinkageError e) {
                 bridge.partial("categories",id+": "+e);
                 bridge.partial("recipes",id+": "+e);
@@ -88,24 +137,43 @@ final class EmiViewer implements Job.Viewer {
         var catalysts = recipe.getCatalysts();
         for (Widget widget : holder.widgets()) {
             if (!(widget instanceof SlotWidget slot)) continue;
-            var ingredient = slot.getStack();
-            var bounds = slot.getBounds();
-            var stacks = ingredient.getEmiStacks();
-            boolean fluid = !stacks.isEmpty() && stacks.getFirst().getKey() instanceof Fluid;
-            var entries = stacks.stream().filter(s -> !s.isEmpty())
-                    .map(s -> s.getId().toString()).distinct().toList();
-            long amount = ingredient.getAmount();
-            if (amount == 1 && !stacks.isEmpty()) amount = stacks.getFirst().getAmount();
-            int count = fluid && droplets ? FluidAmounts.millibuckets(amount) : Math.toIntExact(amount);
-            boolean output = slot.getRecipe() != null;
-            var row = Bridge.slot(fluid ? "fluid" : "item",!output,slots.size(),
-                    bounds.x(),bounds.y(),bounds.width(),bounds.height(),entries,count);
-            if (!output && ((slot instanceof Slot s && s.isCatalyst()) || catalysts.contains(ingredient)))
-                row.addProperty("role","catalyst");
-            float chance = ingredient.getChance();
-            if (chance == 1 && stacks.size() == 1) chance = stacks.getFirst().getChance();
-            if (output || chance != 1) row.addProperty("chance",chance);
-            slots.add(row);
+            try {
+                var ingredient = slot.getStack();
+                var bounds = slot.getBounds();
+                var groups = variants(bridge,ingredient);
+                if (groups.isEmpty() && ingredient.getEmiStacks().isEmpty()) {
+                    String kind = "item";
+                    if (ingredient instanceof dev.emi.emi.api.stack.TagEmiIngredient tag) {
+                        var registry = tag.key.registry().location().toString();
+                        if (registry.equals("minecraft:fluid")) kind = "fluid";
+                        if (registry.equals("mekanism:chemical")) kind = "chemical";
+                    }
+                    groups.put(kind,List.of());
+                }
+                boolean output = slot.getRecipe() != null;
+                boolean catalyst = !output && ((slot instanceof Slot s && s.isCatalyst()) || catalysts.contains(ingredient));
+                int index = slots.size();
+                for (var group : groups.entrySet()) {
+                    String kind = group.getKey();
+                    var stacks = ingredient.getEmiStacks();
+                    long amount = ingredient.getAmount();
+                    if (amount == 1 && stacks.size() == 1) amount = stacks.getFirst().getAmount();
+                    if (kind.equals("fluid") && droplets) amount = FluidAmounts.millibuckets(amount);
+                    var row = Bridge.slot(kind,!output,index,bounds.x(),bounds.y(),
+                            bounds.width(),bounds.height(),group.getValue(),amount);
+                    if (ingredient instanceof dev.emi.emi.api.stack.TagEmiIngredient tag && !kind.equals("item")) {
+                        row.remove("id");
+                        row.addProperty("tag",tag.key.location().toString());
+                    }
+                    if (catalyst) row.addProperty("role","catalyst");
+                    float chance = ingredient.getChance();
+                    if (chance == 1 && stacks.size() == 1) chance = stacks.getFirst().getChance();
+                    if ((output || chance != 1) && Float.isFinite(chance)) row.addProperty("chance",chance);
+                    slots.add(row);
+                }
+            } catch (RuntimeException | LinkageError e) {
+                bridge.warn(category.id+" EMI slot: "+e);
+            }
         }
         String original = Objects.toString(recipe.getId(),null);
         // TMRV wraps a JEI registry name as /namespace/path via EmiUtil.subId.
