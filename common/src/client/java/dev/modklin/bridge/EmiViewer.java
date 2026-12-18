@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.util.*;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
 
 final class EmiViewer implements Job.Viewer {
@@ -91,6 +92,11 @@ final class EmiViewer implements Job.Viewer {
         }
         seen.remove(ingredient);
         return groups;
+    }
+
+    @Override public List<ItemStack> itemOrder() {
+        return EmiApi.getIndexStacks().stream().filter(stack -> stack.getKey() instanceof Item)
+                .map(EmiStack::getItemStack).toList();
     }
 
     @Override public void collect(Bridge bridge, BufferedWriter out, List<Bridge.Category> backgrounds)

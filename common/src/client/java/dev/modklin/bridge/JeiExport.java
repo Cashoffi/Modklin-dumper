@@ -36,16 +36,31 @@ abstract class JeiExport implements IModPlugin {
 
     @Override public void onRuntimeAvailable(IJeiRuntime runtime) {
         if (Job.provider(Job.mods.keySet(),false) != Job.Provider.JEI) return;
-        Job.viewer = (bridge,out,backgrounds) -> {
-            IRecipeManager manager = runtime.getRecipeManager();
-            for (IRecipeCategory<?> category : manager.createRecipeCategoryLookup().get().toList()) {
-                try { export(manager,runtime.getJeiHelpers().getFocusFactory().getEmptyFocusGroup(),category,bridge,out,backgrounds); }
-                catch (RuntimeException | LinkageError e) {
-                    bridge.partial("categories",e.toString());
-                    bridge.partial("recipes",e.toString());
-                }
+        Job.viewer = new Job.Viewer() {
+            @Override public List<ItemStack> itemOrder() {
+                var filter = runtime.getIngredientFilter();
+                if (filter.getFilterText().isBlank()) return filter.getFilteredItemStacks();
+                // A saved search must not promote a subset of items or change the user's filter.
+                return List.copyOf(runtime.getIngredientManager().getAllIngredients(
+                        mezz.jei.api.constants.VanillaTypes.ITEM_STACK));
+            }
+
+            @Override public void collect(Bridge bridge, BufferedWriter out, List<Bridge.Category> backgrounds) throws IOException {
+                collectRecipes(runtime,bridge,out,backgrounds);
             }
         };
+    }
+
+    private void collectRecipes(IJeiRuntime runtime, Bridge bridge, BufferedWriter out,
+                                List<Bridge.Category> backgrounds) throws IOException {
+        IRecipeManager manager = runtime.getRecipeManager();
+        for (IRecipeCategory<?> category : manager.createRecipeCategoryLookup().get().toList()) {
+            try { export(manager,runtime.getJeiHelpers().getFocusFactory().getEmptyFocusGroup(),category,bridge,out,backgrounds); }
+            catch (RuntimeException | LinkageError e) {
+                bridge.partial("categories",e.toString());
+                bridge.partial("recipes",e.toString());
+            }
+        }
     }
 
     private <T> void export(IRecipeManager manager, IFocusGroup focus, IRecipeCategory<T> category, Bridge bridge,

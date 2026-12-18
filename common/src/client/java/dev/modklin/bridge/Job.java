@@ -31,6 +31,7 @@ final class Job {
     }
 
     interface Viewer {
+        default List<ItemStack> itemOrder() { return List.of(); }
         void collect(Bridge bridge, BufferedWriter out, List<Bridge.Category> backgrounds) throws IOException;
     }
     static Viewer viewer;
@@ -155,7 +156,7 @@ final class Job {
         if (reuseIcons && Publisher.reuse(old.resolve(path),file)) return;
         ResourceLocation key = ResourceLocation.parse(id);
         capture.save(file,16,16,4,false,() -> {
-            if (kind.equals("item")) Capture.graphics().renderItem(new ItemStack(BuiltInRegistries.ITEM.get(key)),0,0);
+            if (kind.equals("item")) Capture.graphics().renderItem(BuiltInRegistries.ITEM.get(key).getDefaultInstance(),0,0);
             else if (!id.equals("minecraft:empty")) fluidRenderer.accept(BuiltInRegistries.FLUID.get(key));
         });
     }

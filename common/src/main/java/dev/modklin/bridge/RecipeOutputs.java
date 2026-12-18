@@ -20,6 +20,14 @@ final class RecipeOutputs {
             slot.addProperty("chance",Double.parseDouble(match.group(1).replace(',','.'))/100.0);
     }
 
+    private static boolean deterministic(String type) {
+        return switch (type) {
+            case "minecraft:crafting", "minecraft:smithing", "minecraft:smelting", "minecraft:blasting",
+                 "minecraft:smoking", "minecraft:campfire_cooking", "minecraft:stonecutting" -> true;
+            default -> type.startsWith("minecraft:crafting_") || type.startsWith("minecraft:smithing_");
+        };
+    }
+
     static double chance(JsonObject result, JsonObject recipe, int index, JsonObject slot) {
         JsonElement value = field(result,"chance","probability");
         if (value == null && new JsonPrimitive("create:sequenced_assembly").equals(recipe.get("type")))
@@ -52,9 +60,12 @@ final class RecipeOutputs {
         collect(results,field(raw,"results","result","outputs","output"));
         collect(results,field(raw,"fluid_results"));
         collect(results,field(raw,"secondary_output"));
+        boolean guaranteed = raw.has("type") && deterministic(raw.get("type").getAsString());
         List<JsonObject> remaining = new ArrayList<>();
         for (JsonElement e : slots) {
             JsonObject slot = e.getAsJsonObject();
+            // JEI tooltips may include equipment attributes such as +10% knockback resistance.
+            if (guaranteed && "output".equals(slot.get("role").getAsString())) slot.remove("chance");
             if ("output".equals(slot.get("role").getAsString()) && (slot.getAsJsonArray("entries").size()>0
                     || slot.has("tag") || "energy".equals(slot.get("kind").getAsString())))
                 remaining.add(slot);

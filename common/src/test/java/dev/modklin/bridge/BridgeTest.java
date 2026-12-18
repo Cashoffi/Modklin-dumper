@@ -17,6 +17,41 @@ public class BridgeTest {
         return new JsonParser().parse(line).getAsJsonObject();
     }
 
+    @Test public void orderUsesRealItemsOnceAndKeepsRegistryTail() {
+        var ids = new LinkedHashSet<>(List.of("minecraft:air","demo:z","minecraft:stone","demo:a",
+                "demo:wood","minecraft:oak_log"));
+        var tabs = List.of("demo:wood","minecraft:oak_log","minecraft:stone","minecraft:oak_log");
+        assertEquals(List.of("minecraft:oak_log","minecraft:stone","demo:wood","demo:z","demo:a"),
+                Bridge.itemOrder(ids,List.of(),tabs));
+        var viewer = List.of("minecraft:air","minecraft:melon_stem","minecraft:blue_wall_banner",
+                "demo:wood","minecraft:stone","demo:wood");
+        assertEquals(List.of("demo:wood","minecraft:stone","minecraft:oak_log","demo:z","demo:a"),
+                Bridge.itemOrder(ids,viewer,tabs));
+    }
+
+    @Test public void vanillaOutputsIgnoreEquipmentPercentages() throws IOException {
+        for (String type : List.of("smithing_transform","smithing_trim","crafting_shaped","crafting_shapeless",
+                "smelting","blasting","smoking","campfire_cooking","stonecutting")) {
+            String id = "minecraft:netherite_helmet_smithing";
+            String item = "minecraft:netherite_helmet";
+            JsonObject raw = obj("type","minecraft:"+type,"result",obj("id",item));
+            JsonArray layout = new JsonArray();
+            layout.add(Bridge.slot("item",true,0,0,0,18,18,List.of("minecraft:diamond_helmet"),1));
+            layout.add(Bridge.slot("item",false,1,36,0,18,18,List.of(item),1));
+            RecipeOutputs.tooltip(layout.get(1).getAsJsonObject(),"+10% Knockback Resistance");
+            Path file = temp.newFile().toPath();
+            try (BufferedWriter out = Files.newBufferedWriter(file)) {
+                b.manager(out,id,raw,new JsonArray());
+                b.new Category("jei","minecraft:smithing","Smithing",72,18).display(out,id,layout);
+            }
+            b.applyLayouts(file);
+            JsonObject row = parse(Files.readString(file));
+            assertEquals(raw,row.get("raw_json"));
+            assertFalse(row.getAsJsonArray("slots").get(1).getAsJsonObject().has("chance"));
+            assertEquals(1.0,row.getAsJsonArray("outputs").get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+        }
+    }
+
     @Test public void rotaryRecipeDistinguishesIdenticalRegistryKeys() throws IOException {
         String steam = "mekanism:steam";
         b.chemicalIds.add(steam);

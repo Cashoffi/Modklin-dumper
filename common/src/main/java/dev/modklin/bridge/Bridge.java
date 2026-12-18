@@ -20,6 +20,16 @@ final class Bridge {
     final Set<String> displayIds = new HashSet<>();
     final JsonArray categories = new JsonArray();
 
+    static List<String> itemOrder(Set<String> registry, Collection<String> viewer, Collection<String> tabs) {
+        Set<String> order = new LinkedHashSet<>(viewer);
+        for (String id : tabs) if (id.startsWith("minecraft:")) order.add(id);
+        order.addAll(tabs);
+        order.addAll(registry);
+        order.retainAll(registry);
+        order.remove("minecraft:air");
+        return List.copyOf(order);
+    }
+
     static JsonObject obj(Object... fields) {
         JsonObject o = new JsonObject();
         for (int i = 0; i < fields.length; i += 2) {

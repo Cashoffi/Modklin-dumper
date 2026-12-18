@@ -49,14 +49,7 @@ final class Snapshot {
     void client(Minecraft mc) throws IOException {
         JsonArray names = new JsonArray(), tabs = new JsonArray();
         String lang = mc.getLanguageManager().getSelected();
-        BuiltInRegistries.ITEM.forEach(i -> {
-            String id = BuiltInRegistries.ITEM.getKey(i).toString();
-            registry.add(obj("kind","item","id",id));
-            try {
-                names.add(obj("kind","item","id",id,"language",lang,"name",new ItemStack(i).getHoverName().getString()));
-            } catch (RuntimeException | LinkageError e) { bridge.partial("names", id + ": " + e); }
-        });
-        BuiltInRegistries.BLOCK.keySet().forEach(id -> registry.add(obj("kind","block","id",id.toString())));
+        Set<String> tabOrder = new LinkedHashSet<>();
         BuiltInRegistries.FLUID.keySet().forEach(id -> registry.add(obj("kind","fluid","id",id.toString())));
         BuiltInRegistries.RECIPE_TYPE.keySet().forEach(id -> registry.add(obj("kind","recipe_type","id",id.toString())));
         BuiltInRegistries.RECIPE_SERIALIZER.keySet().forEach(id -> registry.add(obj("kind","recipe_serializer","id",id.toString())));
@@ -69,9 +62,39 @@ final class Snapshot {
                 var stacks = tab.getDisplayItems();
                 Set<String> entries = new LinkedHashSet<>();
                 for (ItemStack stack : stacks) if (!stack.isEmpty()) entries.add(item(stack));
+                if (tab.getType() == CreativeModeTab.Type.CATEGORY) tabOrder.addAll(entries);
                 tabs.add(obj("id",BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab).toString(),"name",tab.getDisplayName().getString(),
                         "icon_item",item(tab.getIconItem()),"entries",entries));
             } catch (RuntimeException | LinkageError e) { bridge.partial("creative_tabs",e.toString()); }
+        }
+        Set<String> viewerOrder = new LinkedHashSet<>();
+        if (Job.viewer != null) {
+            try {
+                for (ItemStack stack : Job.viewer.itemOrder()) if (!stack.isEmpty()) viewerOrder.add(item(stack));
+            } catch (RuntimeException | LinkageError e) {
+                viewerOrder.clear();
+                bridge.warn("Item order unavailable: " + e);
+            }
+        }
+        Set<String> ids = new LinkedHashSet<>();
+        BuiltInRegistries.ITEM.forEach(i -> ids.add(BuiltInRegistries.ITEM.getKey(i).toString()));
+        int index = 0;
+        for (String id : Bridge.itemOrder(ids,viewerOrder,tabOrder)) {
+            ResourceLocation key = ResourceLocation.parse(id);
+            var value = BuiltInRegistries.ITEM.get(key);
+            registry.add(obj("kind","item","id",id,"sort_order",index++));
+            // Wall variants can return the standing block's item under a different id.
+            if (BuiltInRegistries.BLOCK.containsKey(key) && BuiltInRegistries.BLOCK.get(key).asItem() == value)
+                registry.add(obj("kind","block","id",id));
+            String name;
+            try {
+                name = value.getDefaultInstance().getHoverName().getString();
+            } catch (RuntimeException | LinkageError e) {
+                bridge.partial("names",id + ": " + e);
+                try { name = value.getDescription().getString(); }
+                catch (RuntimeException | LinkageError ignored) { name = id; }
+            }
+            names.add(obj("kind","item","id",id,"language",lang,"name",name));
         }
         try {
             materials("fluids",BuiltInRegistries.FLUID,Job.fluidInfo);
