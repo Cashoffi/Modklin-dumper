@@ -52,6 +52,40 @@ public class BridgeTest {
         }
     }
 
+    @Test public void stationAndLayoutDoNotReplaceTheSerializer() throws IOException {
+        var raw = obj("type","example:carry_data","pattern",List.of("A"),"key",obj("A",obj("item","demo:a")),
+                "result",obj("id","demo:b"),"custom_flag",true);
+        var file = temp.newFile().toPath();
+        try (var writer = Files.newBufferedWriter(file)) {
+            b.manager(writer,"demo:grid",raw,new JsonArray(),false,null,"minecraft:crafting");
+            var slots = new JsonArray();
+            slots.add(Bridge.slot("item",true,0,0,0,18,18,List.of("demo:a"),1));
+            slots.add(Bridge.slot("item",false,1,90,18,18,18,List.of("demo:b"),1));
+            b.new Category("jei","minecraft:crafting","Table",116,54).display(writer,"demo:grid",slots);
+        }
+        b.applyLayouts(file);
+        var row = parse(Files.readString(file));
+        assertEquals("minecraft:crafting",row.get("station_type").getAsString());
+        assertEquals("minecraft:crafting",row.get("category_id").getAsString());
+        assertEquals(raw.get("type"),row.get("recipe_type"));
+        assertEquals(raw,row.get("raw_json"));
+    }
+
+    @Test public void fluidTankWinsOverSameNamedChemical() throws IOException {
+        String id = "mekanism:lithium";
+        b.chemicalIds.add(id);
+        var slots = new JsonArray();
+        slots.add(Bridge.slot("fluid",false,0,156,2,16,58,List.of(id),1));
+        var data = new StringWriter();
+        try (var writer = new BufferedWriter(data)) {
+            b.manager(writer,"demo:fluid",obj("type","demo:machine","output",obj("id",id,"amount",1)),slots);
+        }
+        var row = parse(data.toString());
+        assertEquals(1,row.getAsJsonArray("slots").size());
+        assertEquals(1,row.getAsJsonArray("outputs").size());
+        assertEquals("fluid",row.getAsJsonArray("outputs").get(0).getAsJsonObject().get("kind").getAsString());
+    }
+
     @Test public void rotaryRecipeDistinguishesIdenticalRegistryKeys() throws IOException {
         String steam = "mekanism:steam";
         b.chemicalIds.add(steam);

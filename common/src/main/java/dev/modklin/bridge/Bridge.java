@@ -16,7 +16,7 @@ final class Bridge {
     final Map<String,String> types = new HashMap<>();
     final Map<String,String> signatures = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
-    private final Map<String,String> mekanismCategories = new HashMap<>();
+    private final Map<String,String> viewerCategories = new HashMap<>();
     private final Set<String> categoryIds = new HashSet<>();
     private final Set<String> emptySpecialIds = new HashSet<>();
     final Set<String> displayIds = new HashSet<>();
@@ -182,12 +182,18 @@ final class Bridge {
     }
 
     void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots, boolean special, Object recipe) throws IOException {
+        manager(out,id,raw,slots,special,recipe,null);
+    }
+
+    void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots, boolean special,
+                 Object recipe, String stationType) throws IOException {
         String type = raw.get("type").getAsString();
         JsonArray outputs = managerOutputs(raw,slots,false);
         RecipeEnergy.runtime(this,type,raw,slots,recipe);
         JsonObject row = obj("id",id,"source","recipe_manager","id_origin","registry",
                 "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",outputs);
         RecipeEnergy.nativeCost(this,row,raw);
+        if (stationType != null) row.addProperty("station_type",stationType);
         types.put(id,type);
         if (slots.size()>0) signatures.putIfAbsent(signature(slots),type);
         if (special && outputs.size() == 0 && !hasSlotContent(slots,"input") && !hasSlotContent(slots,"output"))
@@ -228,7 +234,7 @@ final class Bridge {
                     String id = row.get("id").getAsString();
                     JsonArray slots = viewerSlots.remove(id);
                     if (slots != null) {
-                        String category = mekanismCategories.remove(id);
+                        String category = viewerCategories.remove(id);
                         if (category != null) row.addProperty("category_id",category);
                         var energy = RecipeEnergy.input(row.getAsJsonArray("slots"));
                         var viewerEnergy = RecipeEnergy.input(slots);
@@ -385,7 +391,7 @@ final class Bridge {
                 // Its output still has a precise position on this background.
                 if (outputs.size()>0 && (id.equals(type) || (inputs.size()>0 && !viewerSlots.containsKey(original)))) {
                     viewerSlots.put(original,slots);
-                    if (type.startsWith("mekanism:")) mekanismCategories.put(original,id);
+                    viewerCategories.put(original,id);
                 }
                 return;
             }

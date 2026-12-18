@@ -28,7 +28,7 @@ The viewer adds machine layouts and backgrounds. You can export basic game data 
 
 Bridge v1 item rows in `registries.json` include an optional zero-based integer `sort_order`. Older dumps may omit it. JEI or EMI supplies the initial order. Remaining items follow creative tabs (Minecraft first), then registry order. Air is excluded and block rows require a matching item with the same ID. Run a full export to refresh this list.
 
-For Mekanism recipes with a viewer layout, `category_id` identifies the category providing its slots and background. For reversible `mekanism:rotary` recipes, `slots` and `outputs` describe the displayed direction. `raw_json` retains both conversions.
+In `recipes.ndjson`, `station_type` is the optional registered Minecraft RecipeType and `category_id` identifies the selected viewer layout. A modded serializer can use the standard crafting table. Keep its original `recipe_type` and patch `raw_json` in place to preserve custom fields. For reversible `mekanism:rotary` recipes, `slots` and `outputs` describe the displayed direction. `raw_json` retains both conversions.
 
 For powered Mekanism machines, an input slot with `kind: "energy"` reports the total FE per operation without upgrades in `amount` and `count`. The dumper uses the loaded machine settings and FE conversion, with `duration` in ticks and `joules_per_tick` on the slot. The reaction chamber's `energy_required` adds to the base rate. Thermal evaporation and solar activation have no electrical input.
 

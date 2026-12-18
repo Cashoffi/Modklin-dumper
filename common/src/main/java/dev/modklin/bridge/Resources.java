@@ -241,7 +241,19 @@ final class Resources {
             else if (name.startsWith("fluid") || spec.has("fluid") || spec.has("fluid_tag") || spec.has("fluidTag"))
                 kind = "fluid";
             else if (name.startsWith("chemical") || spec.has("chemical") || spec.has("gas")
-                    || spec.has("chemical_tag") || spec.has("chemicalTag") || (spec.has("amount") && bridge.chemicalIds.contains(id))) kind = "chemical";
+                    || spec.has("chemical_tag") || spec.has("chemicalTag")) kind = "chemical";
+            else if (spec.has("amount") && bridge.chemicalIds.contains(id)) {
+                // A fluid and a chemical may share an ID. Prefer the actual tank on this side.
+                kind = "chemical";
+                for (var candidate : available) {
+                    if ((input ? "input" : "output").equals(candidate.get("role").getAsString())
+                            && "fluid".equals(candidate.get("kind").getAsString())
+                            && candidate.getAsJsonArray("entries").contains(new JsonPrimitive(id))) {
+                        kind = "fluid";
+                        break;
+                    }
+                }
+            }
             else if (FluidAmounts.isFluid(spec)) kind = "fluid";
             else return;
         }

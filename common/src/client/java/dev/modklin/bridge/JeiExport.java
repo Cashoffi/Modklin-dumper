@@ -185,8 +185,9 @@ abstract class JeiExport implements IModPlugin {
                 count = fluid.millibuckets();
             }
         }
-        int pad = r.getWidth()==16 && r.getHeight()==16 ? 1 : 0;
-        var row = Bridge.slot(kind,input,slots.size(),r.getX()+offset.x()-pad,r.getY()+offset.y()-pad,
+        int x = r.getX()+offset.x(), y = r.getY()+offset.y();
+        int pad = r.getWidth()==16 && r.getHeight()==16 && x>0 && y>0 ? 1 : 0;
+        var row = Bridge.slot(kind,input,slots.size(),x-pad,y-pad,
                 r.getWidth()+2*pad,r.getHeight()+2*pad,entries,count);
         slots.add(row);
         if (!input && !entries.isEmpty()) {
