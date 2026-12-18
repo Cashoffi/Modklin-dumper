@@ -15,7 +15,7 @@ final class Bridge {
     final Map<String,String> types = new HashMap<>();
     final Map<String,String> signatures = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
-    private final Map<String,String> rotaryCategories = new HashMap<>();
+    private final Map<String,String> mekanismCategories = new HashMap<>();
     private final Set<String> categoryIds = new HashSet<>();
     private final Set<String> emptySpecialIds = new HashSet<>();
     final Set<String> displayIds = new HashSet<>();
@@ -220,7 +220,7 @@ final class Bridge {
                     String id = row.get("id").getAsString();
                     JsonArray slots = viewerSlots.remove(id);
                     if (slots != null) {
-                        String category = rotaryCategories.remove(id);
+                        String category = mekanismCategories.remove(id);
                         if (category != null) row.addProperty("category_id",category);
                         row.add("slots",slots);
                         row.add("outputs",managerOutputs(row.getAsJsonObject("raw_json"),slots,true));
@@ -240,7 +240,7 @@ final class Bridge {
         final String id, source;
         final JsonArray recipeTypes = new JsonArray(), stations = new JsonArray();
         final JsonObject row;
-        Runnable draw;
+        Runnable draw, alternateDraw;
 
         Category(String source, String id, String title, int w, int h) {
             this.source = source;
@@ -361,7 +361,7 @@ final class Bridge {
                 // Its output still has a precise position on this background.
                 if (outputs.size()>0 && (id.equals(type) || (inputs.size()>0 && !viewerSlots.containsKey(original)))) {
                     viewerSlots.put(original,slots);
-                    if ("mekanism:rotary".equals(type)) rotaryCategories.put(original,id);
+                    if (type.startsWith("mekanism:")) mekanismCategories.put(original,id);
                 }
                 return;
             }

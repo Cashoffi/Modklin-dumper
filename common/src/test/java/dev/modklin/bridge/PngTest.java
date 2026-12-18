@@ -10,6 +10,16 @@ import static org.junit.Assert.*;
 public class PngTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
+    @Test public void emptyBackgroundLeavesPathAvailableForRetry() throws Exception {
+        var path = temp.getRoot().toPath().resolve("machine.png");
+        assertFalse(Png.write(path,2,2,ByteBuffer.allocate(16),true));
+        assertFalse(java.nio.file.Files.exists(path));
+        var retry = ByteBuffer.allocate(16).putInt(0,0x12345600);
+        assertTrue(Png.write(path,2,2,retry,true));
+        assertEquals(0xff123456,ImageIO.read(path.toFile()).getRGB(0,1));
+        assertTrue(Png.write(path.resolveSibling("empty.png"),1,1,ByteBuffer.allocate(4),false));
+    }
+
     @Test public void repairOnlyColoredTransparentBackgroundPixels() throws Exception {
         for (boolean background : new boolean[]{true,false}) {
             var path = temp.getRoot().toPath().resolve(background+".png");

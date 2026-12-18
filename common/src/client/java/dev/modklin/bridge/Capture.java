@@ -28,7 +28,7 @@ final class Capture implements AutoCloseable {
                 (color >> 16 & 255)/255f, (color >> 8 & 255)/255f, (color & 255)/255f, 1);
     }
 
-    void save(Path path, int width, int height, int scale, boolean background, Runnable draw) throws IOException {
+    boolean save(Path path, int width, int height, int scale, boolean background, Runnable draw) throws IOException {
         int w = width * scale, h = height * scale;
         if (width <= 0 || height <= 0 || width > 2048 || height > 2048)
             throw new IOException("Invalid or unavailable framebuffer");
@@ -72,7 +72,7 @@ final class Capture implements AutoCloseable {
             RenderSystem.applyModelViewMatrix();
             mc.getMainRenderTarget().bindWrite(true);
         }
-        Png.write(path,w,h,pixels,background);
+        return Png.write(path,w,h,pixels,background);
     }
 
     static Matrix4f guiProjection(int width, int height) {

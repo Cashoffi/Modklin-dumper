@@ -195,7 +195,17 @@ final class Job {
             Bridge.Category c = backgrounds.get(index);
             String path = "backgrounds/"+(index++)+"_"+c.id.replaceAll("[^A-Za-z0-9._-]","_")+".png";
             try {
-                capture.save(pending.resolve(path),c.row.get("width").getAsInt(),c.row.get("height").getAsInt(),2,true,c.draw);
+                Path file = pending.resolve(path);
+                int width = c.row.get("width").getAsInt(), height = c.row.get("height").getAsInt();
+                boolean saved;
+                try {
+                    saved = capture.save(file,width,height,2,true,c.draw);
+                } catch (RuntimeException | LinkageError e) {
+                    if (c.alternateDraw == null) throw e;
+                    saved = false;
+                }
+                if (!saved && c.alternateDraw != null) saved = capture.save(file,width,height,2,true,c.alternateDraw);
+                if (!saved) throw new IOException("Empty category background");
                 c.row.addProperty("background_png",path);
                 savedBackgrounds++;
             } catch (Exception | LinkageError e) { bridge.partial("categories",c.id+": "+e); }

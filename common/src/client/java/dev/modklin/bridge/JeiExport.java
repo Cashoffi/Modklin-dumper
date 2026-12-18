@@ -113,31 +113,33 @@ abstract class JeiExport implements IModPlugin {
                 var view = layout.getRecipeSlotsView();
                 JsonArray slots = new JsonArray();
                 for (var slot : view.getSlotViews()) add(bridge,slots,slot,id,offsets.getOrDefault(slot,new ScreenPosition(0,0)));
-                Runnable background = () -> {
-                    var graphics = Capture.graphics();
-                    if (bg == null || "mekanism:rotary".equals(bridge.types.get(original))) {
-                        // JEI layouts use widgets instead of a static drawable.
-                        // Hide ingredients on this private export layout only.
-                        try {
-                            for (var slot : view.getSlotViews()) {
-                                if (slot instanceof IRecipeSlotDrawable drawable) {
-                                    drawable.clearDisplayOverrides();
-                                    drawable.createDisplayOverrides();
-                                }
+                Runnable fullLayout = () -> {
+                    // Render widgets as well as the static drawable, without baking in ingredients.
+                    try {
+                        for (var slot : view.getSlotViews()) {
+                            if (slot instanceof IRecipeSlotDrawable drawable) {
+                                drawable.clearDisplayOverrides();
+                                drawable.createDisplayOverrides();
                             }
-                            layout.setPosition(0,0);
-                            layout.drawRecipe(graphics,-100,-100);
-                            return;
-                        } catch (RuntimeException | LinkageError e) {
-                            bridge.partial("categories",id+": "+e);
                         }
+                        layout.setPosition(0,0);
+                        layout.drawRecipe(Capture.graphics(),-100,-100);
+                    } finally {
+                        for (var slot : view.getSlotViews())
+                            if (slot instanceof IRecipeSlotDrawable drawable) drawable.clearDisplayOverrides();
                     }
-                    if (bg != null) bg.draw(graphics,0,0);
-                    try { category.draw(recipe,view,graphics,-100,-100); }
-                    catch (RuntimeException | LinkageError e) { bridge.partial("categories",id+": "+e); }
                 };
+                Runnable categoryOnly = () -> {
+                    var graphics = Capture.graphics();
+                    if (bg != null) bg.draw(graphics,0,0);
+                    category.draw(recipe,view,graphics,-100,-100);
+                };
+                boolean useLayout = bg == null || id.startsWith("mekanism:")
+                        || bridge.types.getOrDefault(original,"").startsWith("mekanism:");
+                Runnable background = useLayout ? fullLayout : categoryOnly;
                 if (c.row.getAsJsonArray("slots").size() == 0) c.draw = background;
                 c.display(out,original,slots,background);
+                if (c.draw == background) c.alternateDraw = useLayout ? categoryOnly : fullLayout;
             } catch (RuntimeException | LinkageError e) {
                 bridge.error(out,id+"/"+index,e);
             }

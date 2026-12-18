@@ -12,16 +12,21 @@ public final class Png {
     }
 
     // OpenGL returns the lower scanline first. PNG row zero is the top.
-    static void write(Path path, int w, int h, ByteBuffer pixels, boolean background) throws IOException {
+    static boolean write(Path path, int w, int h, ByteBuffer pixels, boolean background) throws IOException {
         BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        boolean visible = false;
         for (int y = h - 1; y >= 0; y--) {
             for (int x = 0; x < w; x++) {
                 int rgb = (pixels.get() & 255) << 16 | (pixels.get() & 255) << 8 | pixels.get() & 255;
                 int alpha = pixels.get() & 255;
                 int color = alpha << 24 | rgb;
-                image.setRGB(x,y,background ? backgroundPixel(color) : color);
+                if (background) color = backgroundPixel(color);
+                visible |= (color >>> 24) != 0;
+                image.setRGB(x,y,color);
             }
         }
+        // Leave the path free for the alternate renderer. Empty fluid icons are valid.
+        if (background && !visible) return false;
         Files.createDirectories(path.getParent());
         try (OutputStream out = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW)) {
             if (!ImageIO.write(image, "png", out)) throw new IOException("Missing PNG encoder");
@@ -31,6 +36,7 @@ public final class Png {
             Files.deleteIfExists(path);
             throw e;
         }
+        return true;
     }
 
 }

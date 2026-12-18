@@ -70,6 +70,28 @@ public class BridgeTest {
         assertEquals("fluid",outputs.get(1).getAsJsonObject().get("kind").getAsString());
     }
 
+    @Test public void nucleosynthesizingKeepsTheCategoryThatSuppliedItsSlots() throws IOException {
+        String id = "mekanism:nucleosynthesizing/quartz_block";
+        String type = "mekanism:nucleosynthesizing";
+        var file = temp.newFile().toPath();
+        try (var writer = Files.newBufferedWriter(file)) {
+            b.manager(writer,id,obj("type",type,"output",obj("id","minecraft:quartz_block")),new JsonArray());
+            for (String category : List.of("demo:machine",type)) {
+                var layout = new JsonArray();
+                layout.add(Bridge.slot("chemical",true,0,1,0,16,46,List.of("mekanism:antimatter"),2));
+                layout.add(Bridge.slot("item",true,1,20,20,18,18,List.of("minecraft:stone"),1));
+                layout.add(Bridge.slot("item",true,2,0,49,18,18,List.of("mekanism:basic_chemical_tank"),1));
+                layout.add(Bridge.slot("item",false,3,category.equals(type) ? 145 : 120,20,18,18,
+                        List.of("minecraft:quartz_block"),1));
+                b.new Category("jei",category,"Machine",166,70).display(writer,id,layout,() -> {});
+            }
+        }
+        b.applyLayouts(file);
+        var recipe = parse(Files.readString(file));
+        assertEquals(type,recipe.get("category_id").getAsString());
+        assertEquals(145,recipe.getAsJsonArray("slots").get(3).getAsJsonObject().get("x").getAsInt());
+    }
+
     @Test public void rotaryLayoutUsesOnlyTheDirectionOfItsBackground() throws IOException {
         String id = "mekanism:rotary/uranium_oxide";
         String key = "mekanism:uranium_oxide";
