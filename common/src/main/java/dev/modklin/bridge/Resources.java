@@ -19,6 +19,8 @@ final class Resources {
         for (var slot : slots) available.add(slot.getAsJsonObject());
         for (var field : raw.entrySet()) {
             String name = field.getKey();
+            // PRC energy_required is a surcharge in J/t, never an FE total.
+            if (name.equals("energy_required") && new JsonPrimitive("mekanism:reaction").equals(raw.get("type"))) continue;
             boolean input = INPUTS.contains(name);
             if (!input && !OUTPUTS.contains(name)) continue;
             JsonElement value = field.getValue();

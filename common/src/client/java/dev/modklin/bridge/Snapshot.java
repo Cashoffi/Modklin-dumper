@@ -103,6 +103,11 @@ final class Snapshot {
         }
         if (Job.mods.containsKey("mekanism")) {
             try {
+                bridge.mekanismEnergy = MekanismEnergy.load(bridge);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                bridge.warn("Mekanism energy unavailable: "+e);
+            }
+            try {
                 materials("chemicals",Chemicals.registry(),Chemicals::describe);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
                 bridge.caps.add("chemicals",obj("status","unavailable","reason",e.toString()));

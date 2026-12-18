@@ -70,6 +70,65 @@ public class BridgeTest {
         assertEquals("fluid",outputs.get(1).getAsJsonObject().get("kind").getAsString());
     }
 
+    @Test public void mekanismEnergySurvivesViewerLayoutAndPreservesPackJson() throws IOException {
+        b.mekanismEnergy = new MekanismEnergy(Map.of("reaction",5L,"nucleosynthesizing",100_000L),2.5);
+        var quartz = obj("type","mekanism:nucleosynthesizing","duration",500,"per_tick_usage",false,
+                "chemical_input",obj("amount",2,"chemical","mekanism:antimatter"),
+                "item_input",obj("count",1,"item","minecraft:light_gray_wool"),
+                "output",obj("count",1,"id","minecraft:quartz_block"));
+        var pellet = obj("type","mekanism:reaction","duration",60,"energy_required",1000,
+                "chemical_input",obj("amount",10,"chemical","mekanism:oxygen"),
+                "fluid_input",obj("amount",50,"tag","c:ethene"),
+                "item_input",obj("count",1,"item","mekanism:substrate"),
+                "item_output",obj("count",1,"id","mekanism:hdpe_pellet"));
+        for (var raw : List.of(quartz,pellet)) {
+            String type = raw.get("type").getAsString();
+            String id = raw == quartz ? type+"/quartz_block" : type+"/substrate/ethene_oxygen";
+            long expected = raw == quartz ? 20_000_000L : 24_120L;
+            Path file = temp.newFile().toPath();
+            try (var writer = Files.newBufferedWriter(file)) {
+                b.manager(writer,id,raw,new JsonArray());
+                JsonArray layout = new JsonArray();
+                layout.add(Bridge.slot("item",true,0,20,20,18,18,List.of(raw.getAsJsonObject("item_input").get("item").getAsString()),1));
+                String product = raw.getAsJsonObject(raw == quartz ? "output" : "item_output").get("id").getAsString();
+                layout.add(Bridge.slot("item",false,1,100,20,18,18,List.of(product),1));
+                b.new Category("jei",type,"Machine",160,80).display(writer,id,layout);
+            }
+            assertEnergy(parse(Files.readString(file)),raw,expected);
+            b.applyLayouts(file);
+            assertEnergy(parse(Files.readString(file)),raw,expected);
+        }
+    }
+
+    private void assertEnergy(JsonObject row, JsonObject raw, long expected) {
+        assertEquals(raw,row.get("raw_json"));
+        int found = 0;
+        for (var element : row.getAsJsonArray("slots")) {
+            var slot = element.getAsJsonObject();
+            if (!"energy".equals(slot.get("kind").getAsString())) continue;
+            found++;
+            assertEquals("input",slot.get("role").getAsString());
+            assertEquals("FE",slot.get("unit").getAsString());
+            assertEquals(expected,slot.get("amount").getAsLong());
+            assertEquals(expected,slot.get("count").getAsLong());
+        }
+        assertEquals(expected == 0 ? 0 : 1,found);
+    }
+
+    @Test public void machineRatesUsePackConversionAndRespectPassiveRecipes() throws IOException {
+        b.mekanismEnergy = new MekanismEnergy(Map.of("reaction",8L,"sawing",12L,"rotary",40L,"separating",80L),4);
+        var cases = Map.of("reaction",120L,"sawing",600L,"rotary",10L,"separating",60L,
+                "activating",0L,"evaporating",0L,"unknown",0L);
+        for (var entry : cases.entrySet()) {
+            var raw = obj("type","mekanism:"+entry.getKey());
+            if (entry.getKey().equals("reaction")) raw.addProperty("duration",60);
+            if (entry.getKey().equals("separating")) raw.addProperty("energy_multiplier",3);
+            var data = new StringWriter();
+            try (var writer = new BufferedWriter(data)) { b.manager(writer,"demo:test",raw,new JsonArray()); }
+            assertEnergy(parse(data.toString()),raw,entry.getValue());
+        }
+    }
+
     @Test public void nucleosynthesizingKeepsTheCategoryThatSuppliedItsSlots() throws IOException {
         String id = "mekanism:nucleosynthesizing/quartz_block";
         String type = "mekanism:nucleosynthesizing";

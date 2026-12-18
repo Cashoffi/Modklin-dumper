@@ -30,6 +30,8 @@ Bridge v1 item rows in `registries.json` include an optional zero-based integer 
 
 For Mekanism recipes with a viewer layout, `category_id` identifies the category providing its slots and background. For reversible `mekanism:rotary` recipes, `slots` and `outputs` describe the displayed direction. `raw_json` retains both conversions.
 
+For powered Mekanism machines, an input slot with `kind: "energy"` reports the total FE per operation without upgrades in `amount` and `count`. The dumper uses the loaded machine settings and FE conversion, with `duration` in ticks and `joules_per_tick` on the slot. The reaction chamber's `energy_required` adds to the base rate. Thermal evaporation and solar activation have no electrical input.
+
 ## Build from source
 
 Use JDK 21. Run `sh gradlew clean build` on Linux or `.\gradlew.bat clean build` in Windows PowerShell. Look for `modklin-bridge-<version>+mc1.21.1-<loader>.jar` in each loader’s `build/libs/` folder.

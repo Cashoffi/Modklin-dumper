@@ -12,6 +12,7 @@ final class Bridge {
     static final String FLUID = "icons/fluids/<namespace>/<path>.png";
     final JsonObject manifest, caps;
     final Set<String> chemicalIds = new HashSet<>();
+    MekanismEnergy mekanismEnergy;
     final Map<String,String> types = new HashMap<>();
     final Map<String,String> signatures = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
@@ -126,6 +127,7 @@ final class Bridge {
         JsonObject resources = sync && "mekanism:rotary".equals(raw.get("type").getAsString())
                 ? rotaryDirection(raw,slots) : raw;
         Resources.append(this,resources,slots,droplets);
+        if (mekanismEnergy != null) mekanismEnergy.append(this,raw,slots);
         if (create) FluidAmounts.apply(raw,slots,droplets);
         return RecipeOutputs.read(raw,slots,sync,droplets);
     }
