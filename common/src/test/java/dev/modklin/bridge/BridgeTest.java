@@ -70,6 +70,40 @@ public class BridgeTest {
         assertEquals("fluid",outputs.get(1).getAsJsonObject().get("kind").getAsString());
     }
 
+    @Test public void rotaryLayoutUsesOnlyTheDirectionOfItsBackground() throws IOException {
+        String id = "mekanism:rotary/uranium_oxide";
+        String key = "mekanism:uranium_oxide";
+        var raw = obj("type","mekanism:rotary","chemical_input",obj("chemical",key,"amount",1),
+                "chemical_output",obj("id",key,"amount",1),"fluid_input",obj("tag","c:uranium_oxide","amount",1),
+                "fluid_output",obj("id",key,"amount",1));
+        for (String first : List.of("chemical","fluid")) {
+            var bridge = new Bridge("neoforge","test",Map.of(),true);
+            var file = temp.newFile().toPath();
+            String second = first.equals("chemical") ? "fluid" : "chemical";
+            try (var writer = Files.newBufferedWriter(file)) {
+                bridge.manager(writer,id,raw,new JsonArray());
+                for (String input : List.of(first,second)) {
+                    var layout = new JsonArray();
+                    String output = input.equals(first) ? second : first;
+                    layout.add(Bridge.slot(input,true,0,20,4,16,58,List.of(key),1));
+                    layout.add(Bridge.slot(output,false,1,128,4,16,58,List.of(key),1));
+                    var category = bridge.new Category("jei","demo:from_"+input,"Rotary",160,70);
+                    Runnable draw = () -> {};
+                    category.display(writer,id,layout,draw);
+                    assertSame(draw,category.draw);
+                    assertEquals(2,category.row.getAsJsonArray("slots").size());
+                }
+            }
+            bridge.applyLayouts(file);
+            var recipe = parse(Files.readString(file));
+            assertEquals(raw,recipe.get("raw_json"));
+            assertEquals("demo:from_"+first,recipe.get("category_id").getAsString());
+            assertEquals(2,recipe.getAsJsonArray("slots").size());
+            assertEquals(1,recipe.getAsJsonArray("outputs").size());
+            assertEquals(second,recipe.getAsJsonArray("outputs").get(0).getAsJsonObject().get("kind").getAsString());
+        }
+    }
+
     @Test public void viewerLayoutKeepsMachineResourcesAndSkipsUnknownStacks() throws IOException {
         var raw = obj("type","demo:machine","energy_input",900,
                 "chemical_input",obj("chemical","demo:gas","amount",7),

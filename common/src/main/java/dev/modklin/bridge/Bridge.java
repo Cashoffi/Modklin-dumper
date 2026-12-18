@@ -15,6 +15,7 @@ final class Bridge {
     final Map<String,String> types = new HashMap<>();
     final Map<String,String> signatures = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
+    private final Map<String,String> rotaryCategories = new HashMap<>();
     private final Set<String> categoryIds = new HashSet<>();
     private final Set<String> emptySpecialIds = new HashSet<>();
     final Set<String> displayIds = new HashSet<>();
@@ -122,9 +123,32 @@ final class Bridge {
     private JsonArray managerOutputs(JsonObject raw, JsonArray slots, boolean sync) {
         boolean create = raw.get("type").getAsString().startsWith("create:");
         boolean droplets = create && "fabric".equals(manifest.getAsJsonObject("loader").get("id").getAsString());
-        Resources.append(this,raw,slots,droplets);
+        JsonObject resources = sync && "mekanism:rotary".equals(raw.get("type").getAsString())
+                ? rotaryDirection(raw,slots) : raw;
+        Resources.append(this,resources,slots,droplets);
         if (create) FluidAmounts.apply(raw,slots,droplets);
         return RecipeOutputs.read(raw,slots,sync,droplets);
+    }
+
+    // A reversible recipe has four fields, but each rotary screen has just two tanks.
+    // Keep the entire pack JSON for editing, including the opposite conversion.
+    private static JsonObject rotaryDirection(JsonObject raw, JsonArray slots) {
+        Set<String> tanks = new HashSet<>();
+        for (var element : slots) {
+            var slot = element.getAsJsonObject();
+            String kind = slot.get("kind").getAsString();
+            if (kind.equals("fluid") || kind.equals("chemical"))
+                tanks.add(kind + "_" + slot.get("role").getAsString());
+        }
+        boolean condensing = tanks.equals(Set.of("chemical_input","fluid_output"));
+        if (!condensing && !tanks.equals(Set.of("fluid_input","chemical_output"))) return raw;
+        var direction = new JsonObject();
+        Set<String> reverse = condensing
+                ? Set.of("fluid_input","fluidInput","chemical_output","chemicalOutput")
+                : Set.of("chemical_input","chemicalInput","fluid_output","fluidOutput");
+        for (var field : raw.entrySet())
+            if (!reverse.contains(field.getKey())) direction.add(field.getKey(),field.getValue());
+        return direction;
     }
 
     static boolean informationalCategory(String id) {
@@ -196,6 +220,8 @@ final class Bridge {
                     String id = row.get("id").getAsString();
                     JsonArray slots = viewerSlots.remove(id);
                     if (slots != null) {
+                        String category = rotaryCategories.remove(id);
+                        if (category != null) row.addProperty("category_id",category);
                         row.add("slots",slots);
                         row.add("outputs",managerOutputs(row.getAsJsonObject("raw_json"),slots,true));
                         line = JSON.toJson(row);
@@ -333,9 +359,9 @@ final class Bridge {
                 link(type);
                 // A missing compat tag can leave the native input slot empty.
                 // Its output still has a precise position on this background.
-                if (outputs.size()>0) {
-                    if (id.equals(type)) viewerSlots.put(original,slots);
-                    else if (inputs.size()>0) viewerSlots.putIfAbsent(original,slots);
+                if (outputs.size()>0 && (id.equals(type) || (inputs.size()>0 && !viewerSlots.containsKey(original)))) {
+                    viewerSlots.put(original,slots);
+                    if ("mekanism:rotary".equals(type)) rotaryCategories.put(original,id);
                 }
                 return;
             }

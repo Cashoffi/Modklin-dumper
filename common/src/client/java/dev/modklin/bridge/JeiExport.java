@@ -115,7 +115,7 @@ abstract class JeiExport implements IModPlugin {
                 for (var slot : view.getSlotViews()) add(bridge,slots,slot,id,offsets.getOrDefault(slot,new ScreenPosition(0,0)));
                 Runnable background = () -> {
                     var graphics = Capture.graphics();
-                    if (bg == null) {
+                    if (bg == null || "mekanism:rotary".equals(bridge.types.get(original))) {
                         // JEI layouts use widgets instead of a static drawable.
                         // Hide ingredients on this private export layout only.
                         try {
@@ -131,7 +131,8 @@ abstract class JeiExport implements IModPlugin {
                         } catch (RuntimeException | LinkageError e) {
                             bridge.partial("categories",id+": "+e);
                         }
-                    } else bg.draw(graphics,0,0);
+                    }
+                    if (bg != null) bg.draw(graphics,0,0);
                     try { category.draw(recipe,view,graphics,-100,-100); }
                     catch (RuntimeException | LinkageError e) { bridge.partial("categories",id+": "+e); }
                 };

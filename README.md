@@ -28,6 +28,8 @@ The viewer adds machine layouts and backgrounds. You can export basic game data 
 
 Bridge v1 item rows in `registries.json` include an optional zero-based integer `sort_order`. Older dumps may omit it. JEI or EMI supplies the initial order. Remaining items follow creative tabs (Minecraft first), then registry order. Air is excluded and block rows require a matching item with the same ID. Run a full export to refresh this list.
 
+For reversible `mekanism:rotary` recipes with a directional viewer layout, `category_id` identifies the selected background. `slots` and `outputs` describe that direction. `raw_json` retains both conversions.
+
 ## Build from source
 
 Use JDK 21. Run `sh gradlew clean build` on Linux or `.\gradlew.bat clean build` in Windows PowerShell. Look for `modklin-bridge-<version>+mc1.21.1-<loader>.jar` in each loader’s `build/libs/` folder.
