@@ -138,7 +138,8 @@ abstract class JeiExport implements IModPlugin {
                         || bridge.types.getOrDefault(original,"").startsWith("mekanism:");
                 Runnable background = useLayout ? fullLayout : categoryOnly;
                 if (c.row.getAsJsonArray("slots").size() == 0) c.draw = background;
-                c.display(out,original,slots,background);
+                c.display(out,original,slots,background,category.getWidth(),category.getHeight(),
+                        recipe instanceof RecipeHolder<?> holder ? holder.value() : recipe);
                 if (c.draw == background) c.alternateDraw = useLayout ? categoryOnly : fullLayout;
             } catch (RuntimeException | LinkageError e) {
                 bridge.error(out,id+"/"+index,e);

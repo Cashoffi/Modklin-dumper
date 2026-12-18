@@ -198,7 +198,7 @@ final class Snapshot {
                     if (!raw.has("type")) raw.addProperty("type",
                             Objects.requireNonNull(BuiltInRegistries.RECIPE_SERIALIZER.getKey(holder.value().getSerializer())).toString());
                     boolean special = holder.value().isSpecial() || holder.value() instanceof CustomRecipe;
-                    bridge.manager(out,id,raw,slots,special);
+                    bridge.manager(out,id,raw,slots,special,holder.value());
                 } catch (RuntimeException | LinkageError e) {
                     bridge.error(out,id,e);
                 }

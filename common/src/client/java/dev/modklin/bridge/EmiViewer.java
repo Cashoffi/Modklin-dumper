@@ -195,6 +195,6 @@ final class EmiViewer implements Job.Viewer {
                     original = backing.id().toString();
             } catch (RuntimeException | LinkageError ignored) { /* Optional plugin lookup. */ }
         }
-        category.display(out,original,slots,holder::draw,holder.width(),holder.height());
+        category.display(out,original,slots,holder::draw,holder.width(),holder.height(),recipe);
     }
 }

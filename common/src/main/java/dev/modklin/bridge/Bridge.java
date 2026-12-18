@@ -178,15 +178,21 @@ final class Bridge {
     }
 
     void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots, boolean special) throws IOException {
+        manager(out,id,raw,slots,special,null);
+    }
+
+    void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots, boolean special, Object recipe) throws IOException {
         String type = raw.get("type").getAsString();
         JsonArray outputs = managerOutputs(raw,slots,false);
-        String line = JSON.toJson(obj("id",id,"source","recipe_manager","id_origin","registry",
-                "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",outputs));
+        RecipeEnergy.runtime(this,type,raw,slots,recipe);
+        JsonObject row = obj("id",id,"source","recipe_manager","id_origin","registry",
+                "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",outputs);
+        RecipeEnergy.nativeCost(this,row,raw);
         types.put(id,type);
         if (slots.size()>0) signatures.putIfAbsent(signature(slots),type);
         if (special && outputs.size() == 0 && !hasSlotContent(slots,"input") && !hasSlotContent(slots,"output"))
             emptySpecialIds.add(id);
-        out.write(line);
+        out.write(JSON.toJson(row));
         out.newLine();
     }
 
@@ -224,6 +230,15 @@ final class Bridge {
                     if (slots != null) {
                         String category = mekanismCategories.remove(id);
                         if (category != null) row.addProperty("category_id",category);
+                        var energy = RecipeEnergy.input(row.getAsJsonArray("slots"));
+                        var viewerEnergy = RecipeEnergy.input(slots);
+                        if (viewerEnergy != null && (energy != null || RecipeEnergy.declared(row.getAsJsonObject("raw_json"))))
+                            slots.remove(viewerEnergy);
+                        if (energy != null) {
+                            energy.addProperty("index",slots.size());
+                            energy.addProperty("y",54+18*slots.size());
+                            slots.add(energy);
+                        }
                         row.add("slots",slots);
                         row.add("outputs",managerOutputs(row.getAsJsonObject("raw_json"),slots,true));
                         line = JSON.toJson(row);
@@ -324,6 +339,11 @@ final class Bridge {
 
         void display(BufferedWriter out, String original, JsonArray slots, Runnable background,
                      int width, int height) throws IOException {
+            display(out,original,slots,background,width,height,null);
+        }
+
+        void display(BufferedWriter out, String original, JsonArray slots, Runnable background,
+                     int width, int height, Object recipe) throws IOException {
             JsonArray positions = slots;
             if (source.equals("emi")) {
                 // A mixed ingredient has one frame shared by several resource kinds.
@@ -349,6 +369,8 @@ final class Bridge {
                 row.add("slots",template);
                 if (background != null) draw = background;
             }
+            // Energy is recipe metadata, not a physical slot in the viewer's background.
+            RecipeEnergy.runtime(Bridge.this,types.getOrDefault(original,id),null,slots,recipe);
             JsonArray inputs = new JsonArray(), outputs = new JsonArray();
             for (JsonElement e : slots) {
                 JsonObject s = e.getAsJsonObject();

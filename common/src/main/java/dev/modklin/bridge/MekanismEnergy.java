@@ -69,11 +69,7 @@ final class MekanismEnergy {
         if (!type.startsWith("mekanism:")) return;
         String machine = type.substring("mekanism:".length());
         Long base = rates.get(machine);
-        if (base == null) return;
-        for (var element : slots) {
-            var slot = element.getAsJsonObject();
-            if ("energy".equals(slot.get("kind").getAsString()) && "input".equals(slot.get("role").getAsString())) return;
-        }
+        if (base == null || RecipeEnergy.input(slots) != null) return;
         try {
             long ticks = switch (machine) {
                 case "reaction","nucleosynthesizing" -> number(raw,"duration",0);

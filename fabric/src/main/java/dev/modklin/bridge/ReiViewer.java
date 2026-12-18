@@ -82,7 +82,7 @@ final class ReiViewer implements Job.Viewer {
                     for (Rectangle frame : layout.backgrounds())
                         Widgets.createSlotBase(frame).render(graphics,-100,-100,0);
                 };
-                c.display(out,original,layout.slots(),background);
+                c.display(out,original,layout.slots(),background,bounds.width,bounds.height,display);
                 if (c.draw == background) {
                     c.row.addProperty("width",bounds.width);
                     c.row.addProperty("height",bounds.height);

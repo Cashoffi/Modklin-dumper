@@ -8,7 +8,7 @@ import java.util.*;
 final class Resources {
     private static final Set<String> INPUTS = Set.of("input","inputs","ingredient","ingredients","fluid_ingredients",
             "fluid_input","fluidInput","chemical_input","chemicalInput","left_input","right_input",
-            "leftInput","rightInput","energy","energy_input","energyInput","energy_required","energyRequired");
+            "leftInput","rightInput");
     private static final Set<String> OUTPUTS = Set.of("output","outputs","result","results","fluid_results",
             "fluid_output","fluidOutput","chemical_output","chemicalOutput","left_output","right_output",
             "leftOutput","rightOutput","main_output","mainOutput","secondary_output","secondaryOutput",
@@ -19,9 +19,14 @@ final class Resources {
         for (var slot : slots) available.add(slot.getAsJsonObject());
         for (var field : raw.entrySet()) {
             String name = field.getKey();
-            // PRC energy_required is a surcharge in J/t, never an FE total.
-            if (name.equals("energy_required") && new JsonPrimitive("mekanism:reaction").equals(raw.get("type"))) continue;
-            boolean input = INPUTS.contains(name);
+            boolean energy = RecipeEnergy.inputKey(name);
+            if (energy && !field.getValue().isJsonArray()) {
+                // PRC energy_required is a surcharge in J/t, never an FE total.
+                if (!new JsonPrimitive("mekanism:reaction").equals(raw.get("type")))
+                    RecipeEnergy.append(bridge,raw,slots);
+                continue;
+            }
+            boolean input = energy || INPUTS.contains(name);
             if (!input && !OUTPUTS.contains(name)) continue;
             JsonElement value = field.getValue();
             if (value.isJsonNull()) continue;

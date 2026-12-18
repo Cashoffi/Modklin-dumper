@@ -32,6 +32,10 @@ For Mekanism recipes with a viewer layout, `category_id` identifies the category
 
 For powered Mekanism machines, an input slot with `kind: "energy"` reports the total FE per operation without upgrades in `amount` and `count`. The dumper uses the loaded machine settings and FE conversion, with `duration` in ticks and `joules_per_tick` on the slot. The reaction chamber's `energy_required` adds to the base rate. Thermal evaporation and solar activation have no electrical input.
 
+Bridge v1 also reads machine energy from recipe JSON and public recipe or viewer accessors on both loaders. A declared total takes precedence over a per-tick rate. Rates require a tick duration. Conventional unitless energy fields assume FE, RF is treated as equivalent, and explicitly incompatible units are skipped. A missing energy slot can mean the mod did not expose a cost.
+
+Modern Industrialization and Extended Industrialization recipes with `eu` and `duration` have an optional `energy_cost` object with `unit` (EU), `amount` per operation, `per_tick` and `duration`. Readers that only support FE can ignore this object.
+
 ## Build from source
 
 Use JDK 21. Run `sh gradlew clean build` on Linux or `.\gradlew.bat clean build` in Windows PowerShell. Look for `modklin-bridge-<version>+mc1.21.1-<loader>.jar` in each loader’s `build/libs/` folder.
