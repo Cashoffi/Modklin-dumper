@@ -11,7 +11,8 @@ final class Resources {
             "leftInput","rightInput","energy","energy_input","energyInput","energy_required","energyRequired");
     private static final Set<String> OUTPUTS = Set.of("output","outputs","result","results","fluid_results",
             "fluid_output","fluidOutput","chemical_output","chemicalOutput","left_output","right_output",
-            "leftOutput","rightOutput","secondary_output","energy_output","energyOutput");
+            "leftOutput","rightOutput","main_output","mainOutput","secondary_output","secondaryOutput",
+            "energy_output","energyOutput");
 
     static void append(Bridge bridge, JsonObject raw, JsonArray slots, boolean droplets) {
         List<JsonObject> available = new ArrayList<>();
@@ -199,6 +200,13 @@ final class Resources {
                             String name, JsonElement value, boolean droplets) {
         JsonObject spec = value instanceof JsonObject o ? o : new JsonObject();
         String kind = text(spec,"kind");
+        if ((name.equals("main_output") || name.equals("mainOutput")
+                || name.equals("secondary_output") || name.equals("secondaryOutput"))
+                && (kind == null || "item".equals(kind)) && !spec.has("amount")
+                && !spec.has("chemical") && !spec.has("fluid") && !spec.has("gas") && !spec.has("energy")) {
+            addItemIngredient(bridge,slots,available,false,value);
+            return;
+        }
         if ("item".equals(kind) || "tag".equals(kind) || spec.has("item")) {
             String item = text(spec,"item");
             if (item != null) consumeItemSlot(available,input,normalizeId(item));

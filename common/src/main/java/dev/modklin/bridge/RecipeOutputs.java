@@ -57,9 +57,11 @@ final class RecipeOutputs {
     // The desktop importer also reads slot.chance when viewer order differs from pack order.
     static JsonArray read(JsonObject raw, JsonArray slots, boolean syncSlots, boolean droplets) {
         List<JsonElement> results = new ArrayList<>();
-        collect(results,field(raw,"results","result","outputs","output"));
+        collect(results,field(raw,"main_output","mainOutput","results","result","outputs","output"));
         collect(results,field(raw,"fluid_results"));
-        collect(results,field(raw,"secondary_output"));
+        int secondaryStart = results.size();
+        collect(results,field(raw,"secondary_output","secondaryOutput"));
+        boolean namedSecondary = results.size() > secondaryStart;
         boolean guaranteed = raw.has("type") && deterministic(raw.get("type").getAsString());
         List<JsonObject> remaining = new ArrayList<>();
         for (JsonElement e : slots) {
@@ -74,7 +76,10 @@ final class RecipeOutputs {
         JsonArray outputs = new JsonArray();
         // Pack order determines primary/secondary chances. Viewer slots can be
         // reordered, absent or contain extra outputs, so consume matches by id.
-        for (JsonElement element : results) {
+        for (int i = 0; i < results.size(); i++) {
+            JsonElement element = results.get(i);
+            // Named secondary outputs keep their role even when the main output is absent.
+            int chanceIndex = namedSecondary ? (i >= secondaryStart ? 1 : 0) : i;
             JsonObject result = element.isJsonObject() ? element.getAsJsonObject() : new JsonObject();
             if (result.has("kind") && !result.get("kind").isJsonPrimitive()) continue;
             if (result.has("type") && result.has("amount") && !result.has("kind") && !result.has("item") && !result.has("fluid")
@@ -84,7 +89,7 @@ final class RecipeOutputs {
                     var slot = it.next();
                     if (!"energy".equals(slot.get("kind").getAsString())) continue;
                     outputs.add(obj("kind","energy","entries",new JsonArray(),"count",slot.get("count"),
-                            "chance",chance(result,raw,outputs.size(),slot)));
+                            "chance",chance(result,raw,chanceIndex,slot)));
                     it.remove();
                     break;
                 }
@@ -120,8 +125,12 @@ final class RecipeOutputs {
             // Unknown pack formats may use a different fluid unit. Adapters already report mB.
             if (match != null && (count == null || ("fluid".equals(kind) && !droplets
                     && raw.has("type") && !raw.get("type").getAsString().startsWith("create:")))) count = match.get("count");
-            double resolved = chance(result,raw,outputs.size(),match);
-            if (syncSlots && match != null && (resolved != 1.0 || match.has("chance"))) match.addProperty("chance",resolved);
+            // A secondary percentage in a shared tooltip does not apply to the main product.
+            boolean main = namedSecondary && i < secondaryStart
+                    && field(raw,"secondaryChance","secondary_chance","additional_chance") != null;
+            double resolved = chance(result,raw,chanceIndex,main ? null : match);
+            if (match != null && (namedSecondary || (syncSlots && (resolved != 1.0 || match.has("chance")))))
+                match.addProperty("chance",resolved);
             outputs.add(obj("kind",kind,"id",id,"entries",Collections.singletonList(id),
                     "count",count == null ? 1 : count,"chance",resolved));
         }
@@ -130,7 +139,9 @@ final class RecipeOutputs {
             int index = outputs.size();
             JsonElement element = index < results.size() ? results.get(index) : null;
             JsonObject result = element != null && element.isJsonObject() ? element.getAsJsonObject() : new JsonObject();
-            double resolved = chance(result,raw,index,slot);
+            // No unmatched viewer slot can inherit a named product's chance.
+            double resolved = namedSecondary ? chance(new JsonObject(),new JsonObject(),0,slot)
+                    : chance(result,raw,index,slot);
             if (syncSlots && (resolved != 1.0 || slot.has("chance"))) slot.addProperty("chance",resolved);
             var output = obj("kind",slot.get("kind"),"entries",entries,"count",slot.get("count"),"chance",resolved);
             if (slot.has("tag")) output.add("tag",slot.get("tag"));

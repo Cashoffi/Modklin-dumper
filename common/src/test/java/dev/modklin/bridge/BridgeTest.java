@@ -471,6 +471,54 @@ public class BridgeTest {
         assertEquals(1000,FluidAmounts.jeiFabric(81000,"create:mixing",null));
     }
 
+    @Test public void sawmillChanceFollowsSawdustWithOrWithoutViewer() throws IOException {
+        String id = "mekanism:sawing/planks";
+        String stick = "minecraft:stick", dust = "mekanism:sawdust";
+        JsonObject raw = obj("type","mekanism:sawing","input",obj("count",1,"tag","minecraft:planks"),
+                "main_output",obj("count",6,"id",stick),"secondary_chance",0.25,
+                "secondary_output",obj("count",1,"id",dust));
+        for (String viewer : List.of("none","jei","emi","rei")) {
+            Bridge bridge = new Bridge("neoforge","test",Map.of(),true);
+            Path file = temp.newFile().toPath();
+            try (BufferedWriter out = Files.newBufferedWriter(file)) {
+                bridge.manager(out,id,raw,new JsonArray());
+                if (!viewer.equals("none")) {
+                    JsonArray layout = new JsonArray();
+                    for (String item : viewer.equals("jei") ? List.of(stick,dust) : List.of(dust,stick)) {
+                        var slot = Bridge.slot("item",false,layout.size(),18*layout.size(),0,18,18,List.of(item),1);
+                        RecipeOutputs.tooltip(slot,"25%");
+                        layout.add(slot);
+                    }
+                    bridge.new Category(viewer,"mekanism:sawing","Sawing",72,18).display(out,id,layout);
+                }
+            }
+            bridge.applyLayouts(file);
+            var row = parse(Files.readString(file));
+            assertEquals(raw,row.get("raw_json"));
+            var outputs = row.getAsJsonArray("outputs");
+            assertEquals(stick,outputs.get(0).getAsJsonObject().get("id").getAsString());
+            assertEquals(dust,outputs.get(1).getAsJsonObject().get("id").getAsString());
+            for (var rows : List.of(outputs,row.getAsJsonArray("slots"))) {
+                assertEquals(2,rows.size());
+                for (var element : rows) {
+                    var product = element.getAsJsonObject();
+                    boolean primary = stick.equals(product.getAsJsonArray("entries").get(0).getAsString());
+                    assertEquals(primary ? 6 : 1,product.get("count").getAsInt());
+                    assertEquals(primary ? 1.0 : 0.25,product.get("chance").getAsDouble(),0);
+                }
+            }
+        }
+    }
+
+    @Test public void secondaryOnlyDoesNotPassChanceToExtraViewerProducts() {
+        var raw = obj("secondaryOutput",obj("id","demo:dust"),"secondaryChance",1.1);
+        var slots = new JsonArray();
+        slots.add(Bridge.slot("item",false,0,0,0,18,18,List.of("demo:extra"),1));
+        var outputs = RecipeOutputs.read(raw,slots);
+        assertEquals(1.1,outputs.get(0).getAsJsonObject().get("chance").getAsDouble(),0);
+        assertEquals(1.0,outputs.get(1).getAsJsonObject().get("chance").getAsDouble(),0);
+    }
+
     @Test public void chanceSources() {
         JsonObject raw = obj("result","demo:dust","chance",0.25,"secondary_output",obj("item","demo:seed"),
                 "secondaryChance",1.1);
