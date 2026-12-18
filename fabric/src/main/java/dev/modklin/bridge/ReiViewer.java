@@ -102,6 +102,7 @@ final class ReiViewer implements Job.Viewer {
     }
 
     private com.google.gson.JsonObject add(Bridge bridge, ReiLayout layout,List<EntryStack<?>> group,int mark,Rectangle rect,boolean background) {
+        var variants = new Snapshot.Variants();
         List<String> entries = new ArrayList<>();
         String kind = "item";
         int count = 1;
@@ -113,9 +114,9 @@ final class ReiViewer implements Job.Viewer {
             }
             entries.add(id);
             kind = stack.getValue() instanceof ItemStack ? "item" : "fluid";
-            if (stack.getValue() instanceof ItemStack item) count = item.getCount();
+            if (stack.getValue() instanceof ItemStack item) { variants.add(bridge,item); count = item.getCount(); }
             if (stack.getValue() instanceof FluidStack fluid) count = FluidAmounts.millibuckets(fluid.getAmount());
         }
-        return layout.add(rect,mark,kind,entries,count,background);
+        return variants.attach(layout.add(rect,mark,kind,entries,count,background));
     }
 }

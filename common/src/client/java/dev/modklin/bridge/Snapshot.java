@@ -46,6 +46,32 @@ final class Snapshot {
         return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
     }
 
+    static final class Variants {
+        private final JsonArray rows = new JsonArray();
+        private boolean detailed;
+
+        void add(Bridge bridge, ItemStack stack) {
+            var row = obj("id",item(stack),"count",stack.getCount());
+            var patch = stack.getComponentsPatch();
+            if (!patch.isEmpty()) {
+                detailed = true;
+                try {
+                    var ops = Minecraft.getInstance().level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+                    row.add("components",net.minecraft.core.component.DataComponentPatch.CODEC.encodeStart(ops,patch).getOrThrow());
+                } catch (RuntimeException | LinkageError e) {
+                    row.addProperty("components_error",e.toString());
+                    bridge.warn("Item components "+item(stack)+": "+e);
+                }
+            }
+            rows.add(row);
+        }
+
+        JsonObject attach(JsonObject slot) {
+            if (slot != null && detailed) slot.add("variants",rows);
+            return slot;
+        }
+    }
+
     void client(Minecraft mc) throws IOException {
         JsonArray names = new JsonArray(), tabs = new JsonArray();
         String lang = mc.getLanguageManager().getSelected();
@@ -113,6 +139,17 @@ final class Snapshot {
                 bridge.caps.add("chemicals",obj("status","unavailable","reason",e.toString()));
             }
         }
+        var enchantments = mc.level.registryAccess().registryOrThrow(Registries.ENCHANTMENT);
+        enchantments.entrySet().forEach(entry -> {
+            var value = entry.getValue();
+            var row = obj("kind","enchantment","id",entry.getKey().location().toString(),
+                    "name",value.description().getString(),"language",lang,"max_level",value.getMaxLevel());
+            row.add("supported_items",Bridge.JSON.toJsonTree(value.definition().supportedItems().stream()
+                    .flatMap(h -> h.unwrapKey().stream()).map(k -> k.location().toString()).sorted().toList()));
+            row.add("exclusive_set",Bridge.JSON.toJsonTree(value.exclusiveSet().stream()
+                    .flatMap(h -> h.unwrapKey().stream()).map(k -> k.location().toString()).sorted().toList()));
+            registry.add(row);
+        });
         Publisher.json(dir,"registries.json",registry);
         Publisher.json(dir,"names.json",names);
         Publisher.json(dir,"creative_tabs.json",tabs);
@@ -243,13 +280,21 @@ final class Snapshot {
                 continue;
             }
             List<String> entries = new ArrayList<>();
-            for (ItemStack choice : input.getItems()) if (!choice.isEmpty()) entries.add(item(choice));
+            var variants = new Variants();
+            for (ItemStack choice : input.getItems()) if (!choice.isEmpty()) {
+                entries.add(item(choice));
+                variants.add(bridge,choice);
+            }
             if (fallback != null) ingredients.add(Ingredient.CODEC.encodeStart(access.createSerializationContext(JsonOps.INSTANCE),input).result().orElse(JsonNull.INSTANCE));
-            if (!entries.isEmpty()) slots.add(Bridge.slot("item",true,n,n%width*18,n/width*18,18,18,entries,1));
+            if (!entries.isEmpty()) slots.add(variants.attach(Bridge.slot("item",true,n,n%width*18,n/width*18,18,18,entries,1)));
         }
         ItemStack result = recipe.getResultItem(access);
-        if (!result.isEmpty()) slots.add(Bridge.slot("item",false,0,Math.max(90,width*18+18),18,
-                18,18,Collections.singletonList(item(result)),result.getCount()));
+        if (!result.isEmpty()) {
+            var variants = new Variants();
+            variants.add(bridge,result);
+            slots.add(variants.attach(Bridge.slot("item",false,0,Math.max(90,width*18+18),18,
+                18,18,Collections.singletonList(item(result)),result.getCount())));
+        }
         if (fallback != null) {
             fallback.add("ingredients",ingredients);
             if (recipe instanceof ShapedRecipe) {

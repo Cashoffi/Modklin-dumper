@@ -112,6 +112,7 @@ final class Bridge {
             JsonObject s = e.getAsJsonObject();
             List<String> ids = new ArrayList<>();
             for (JsonElement id : s.getAsJsonArray("entries")) ids.add(id.getAsString());
+            if (s.has("variants")) for (var v : s.getAsJsonArray("variants")) ids.add(v.toString());
             Collections.sort(ids);
             if (s.has("tag")) ids.add("#"+s.get("tag").getAsString());
             if (ids.isEmpty() && !"energy".equals(s.get("kind").getAsString())) continue;
@@ -245,6 +246,20 @@ final class Bridge {
                             energy.addProperty("y",54+18*slots.size());
                             slots.add(energy);
                         }
+                        // Keep manager patches when a viewer supplies only geometry and base IDs.
+                        for (var element : slots) {
+                            var target = element.getAsJsonObject();
+                            if (target.has("variants") || !"item".equals(target.get("kind").getAsString())) continue;
+                            JsonObject unique = null;
+                            for (var old : row.getAsJsonArray("slots")) {
+                                var candidate = old.getAsJsonObject();
+                                if (!target.get("role").equals(candidate.get("role"))
+                                        || !target.get("entries").equals(candidate.get("entries"))) continue;
+                                if (unique != null) { unique = null; break; }
+                                unique = candidate;
+                            }
+                            if (unique != null && unique.has("variants")) target.add("variants",unique.get("variants"));
+                        }
                         row.add("slots",slots);
                         row.add("outputs",managerOutputs(row.getAsJsonObject("raw_json"),slots,true));
                         line = JSON.toJson(row);
@@ -366,7 +381,7 @@ final class Bridge {
                     JsonObject pos = new JsonObject();
                     e.getAsJsonObject().entrySet().forEach(p -> {
                         switch (p.getKey()) {
-                            case "id","tag","entries","count","chance","amount" -> { }
+                            case "id","tag","entries","variants","count","chance","amount" -> { }
                             default -> pos.add(p.getKey(),p.getValue());
                         }
                     });

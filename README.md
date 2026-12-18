@@ -41,3 +41,13 @@ Modern Industrialization and Extended Industrialization recipes with `eu` and `d
 Use JDK 21. Run `sh gradlew clean build` on Linux or `.\gradlew.bat clean build` in Windows PowerShell. Look for `modklin-bridge-<version>+mc1.21.1-<loader>.jar` in each loader’s `build/libs/` folder.
 
 [GPLv3](LICENSE) · Cashoffi
+
+## Bridge v1 · ItemStack variants
+
+For item slots and outputs, optional `variants` lists individual stacks with
+`id`, `count` and an optional registry-encoded DataComponentPatch in `components`.
+Missing components mean an unmodified stack unless `components_error` is set.
+Multiple variants can share an ID. Match by ID and components, not by indexing
+the legacy `entries`. Viewer examples do not grant permission to patch ingredients.
+In registries.json, `kind: enchantment` includes id, name, language, max_level,
+supported_items and exclusive_set from the synchronized registry.

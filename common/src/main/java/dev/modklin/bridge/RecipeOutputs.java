@@ -114,8 +114,13 @@ final class RecipeOutputs {
             for (JsonObject slot : remaining) {
                 if (kind.equals(slot.get("kind").getAsString())
                         && slot.getAsJsonArray("entries").contains(new JsonPrimitive(id))) {
-                    match = slot;
-                    break;
+                    if (match == null) match = slot;
+                    if (!result.has("components")) break;
+                    if (slot.has("variants") && java.util.stream.StreamSupport.stream(slot.getAsJsonArray("variants").spliterator(),false)
+                            .anyMatch(v -> result.get("components").equals(v.getAsJsonObject().get("components")))) {
+                        match = slot;
+                        break;
+                    }
                 }
             }
             if (match != null) remaining.remove(match);
@@ -131,8 +136,15 @@ final class RecipeOutputs {
             double resolved = chance(result,raw,chanceIndex,main ? null : match);
             if (match != null && (namedSecondary || (syncSlots && (resolved != 1.0 || match.has("chance")))))
                 match.addProperty("chance",resolved);
-            outputs.add(obj("kind",kind,"id",id,"entries",Collections.singletonList(id),
-                    "count",count == null ? 1 : count,"chance",resolved));
+            var product = obj("kind",kind,"id",id,"entries",Collections.singletonList(id),
+                    "count",count == null ? 1 : count,"chance",resolved);
+            if (result.has("components")) {
+                var variants = new JsonArray();
+                variants.add(obj("id",id,"count",product.get("count"),"components",result.get("components")));
+                product.add("variants",variants);
+                if (match != null && !match.has("variants")) match.add("variants",variants);
+            } else if (match != null && match.has("variants")) product.add("variants",match.get("variants"));
+            outputs.add(product);
         }
         for (JsonObject slot : remaining) {
             JsonArray entries = slot.getAsJsonArray("entries");
@@ -144,6 +156,7 @@ final class RecipeOutputs {
                     : chance(result,raw,index,slot);
             if (syncSlots && (resolved != 1.0 || slot.has("chance"))) slot.addProperty("chance",resolved);
             var output = obj("kind",slot.get("kind"),"entries",entries,"count",slot.get("count"),"chance",resolved);
+            if (slot.has("variants")) output.add("variants",slot.get("variants"));
             if (slot.has("tag")) output.add("tag",slot.get("tag"));
             else if (entries.size()>0) output.add("id",entries.get(0));
             outputs.add(output);

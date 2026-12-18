@@ -156,12 +156,14 @@ abstract class JeiExport implements IModPlugin {
         Rect2i r = drawable.getRect();
         boolean input = slot.getRole() != RecipeIngredientRole.OUTPUT;
         String kind = "item";
+        var variants = new Snapshot.Variants();
         List<String> entries = new ArrayList<>();
         long count = 1;
         for (var ingredient : slot.getAllIngredients().toList()) {
             Object value = ingredient.getIngredient();
             if (value instanceof ItemStack stack && !stack.isEmpty()) {
                 entries.add(Snapshot.item(stack));
+                variants.add(bridge,stack);
                 count = stack.getCount();
             } else {
                 Liquid fluid = liquid(value,category);
@@ -189,6 +191,7 @@ abstract class JeiExport implements IModPlugin {
         int pad = r.getWidth()==16 && r.getHeight()==16 && x>0 && y>0 ? 1 : 0;
         var row = Bridge.slot(kind,input,slots.size(),x-pad,y-pad,
                 r.getWidth()+2*pad,r.getHeight()+2*pad,entries,count);
+        variants.attach(row);
         slots.add(row);
         if (!input && !entries.isEmpty()) {
             try {

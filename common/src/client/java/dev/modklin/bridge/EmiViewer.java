@@ -49,10 +49,10 @@ final class EmiViewer implements Job.Viewer {
     }
 
     static Map<String,List<String>> variants(Bridge bridge, EmiIngredient ingredient) {
-        return variants(bridge,ingredient,Collections.newSetFromMap(new IdentityHashMap<>()));
+        return variants(bridge,ingredient,Collections.newSetFromMap(new IdentityHashMap<>()),null);
     }
 
-    private static Map<String,List<String>> variants(Bridge bridge, EmiIngredient ingredient, Set<EmiIngredient> seen) {
+    private static Map<String,List<String>> variants(Bridge bridge, EmiIngredient ingredient, Set<EmiIngredient> seen, Snapshot.Variants items) {
         Map<String,List<String>> groups = new LinkedHashMap<>();
         if (!seen.add(ingredient) || seen.size() > 64) {
             bridge.warn("Recursive EMI ingredient");
@@ -66,12 +66,13 @@ final class EmiViewer implements Job.Viewer {
                     String kind, id;
                     if (key instanceof Item item) {
                         kind = "item";
+                        if (items != null) items.add(bridge,stack.getItemStack());
                         id = BuiltInRegistries.ITEM.getResourceKey(item).orElseThrow().location().toString();
                     } else if (key instanceof Fluid fluid) {
                         kind = "fluid";
                         id = BuiltInRegistries.FLUID.getResourceKey(fluid).orElseThrow().location().toString();
                     } else if (key instanceof EmiIngredient nested && nested != stack && nested != ingredient) {
-                        variants(bridge,nested,seen).forEach((k,v) -> groups.computeIfAbsent(k,x -> new ArrayList<>()).addAll(v));
+                        variants(bridge,nested,seen,items).forEach((k,v) -> groups.computeIfAbsent(k,x -> new ArrayList<>()).addAll(v));
                         continue;
                     } else {
                         kind = "chemical";
@@ -146,7 +147,8 @@ final class EmiViewer implements Job.Viewer {
             try {
                 var ingredient = slot.getStack();
                 var bounds = slot.getBounds();
-                var groups = variants(bridge,ingredient);
+                var items = new Snapshot.Variants();
+                var groups = variants(bridge,ingredient,Collections.newSetFromMap(new IdentityHashMap<>()),items);
                 if (groups.isEmpty() && ingredient.getEmiStacks().isEmpty()) {
                     String kind = "item";
                     if (ingredient instanceof dev.emi.emi.api.stack.TagEmiIngredient tag) {
@@ -167,6 +169,7 @@ final class EmiViewer implements Job.Viewer {
                     if (kind.equals("fluid") && droplets) amount = FluidAmounts.millibuckets(amount);
                     var row = Bridge.slot(kind,!output,index,bounds.x(),bounds.y(),
                             bounds.width(),bounds.height(),group.getValue(),amount);
+                    if (kind.equals("item")) items.attach(row);
                     if (ingredient instanceof dev.emi.emi.api.stack.TagEmiIngredient tag && !kind.equals("item")) {
                         row.remove("id");
                         row.addProperty("tag",tag.key.location().toString());

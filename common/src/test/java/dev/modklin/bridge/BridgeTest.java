@@ -13,6 +13,24 @@ public class BridgeTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
     private final Bridge b = new Bridge("neoforge","21.1.219",Collections.singletonMap("demo","1"),true);
 
+    @Test public void componentVariantsSurviveOutputAndIdentity() {
+        var slot = Bridge.slot("item",false,0,0,0,18,18,List.of("minecraft:enchanted_book"),1);
+        var slots = new JsonArray();
+        slots.add(slot);
+        var variants = new JsonArray();
+        slot.add("variants",variants);
+        for (int level : List.of(3,4)) {
+            variants.add(obj("id","minecraft:enchanted_book","count",1,"components",
+                    obj("minecraft:stored_enchantments",obj("levels",obj("demo:ward",level,"minecraft:protection",2)),
+                            "demo:custom",42)));
+        }
+        var output = RecipeOutputs.read(obj("type","demo:test"),slots).get(0).getAsJsonObject();
+        assertEquals(variants,parse(Bridge.JSON.toJson(output)).get("variants"));
+        String signature = Bridge.signature(slots);
+        variants.remove(0);
+        assertNotEquals(signature,Bridge.signature(slots));
+    }
+
     private JsonObject parse(String line) {
         return new JsonParser().parse(line).getAsJsonObject();
     }

@@ -188,14 +188,22 @@ final class Resources {
                 break;
             }
         }
+        if (matched == null && !resolved.items().isEmpty()) {
+            matched = Bridge.slot("item",input,slots.size(),input ? 0 : 90,54+18*slots.size(),18,18,
+                    new ArrayList<>(resolved.items()),count);
+            slots.add(matched);
+        }
         if (matched != null) {
+            if (!matched.has("variants") && value instanceof JsonObject spec && spec.has("components")) {
+                var variants = new JsonArray();
+                for (String id : resolved.items())
+                    variants.add(Bridge.obj("id",id,"count",count,"components",spec.get("components")));
+                if (variants.size() > 0) matched.add("variants",variants);
+            }
             if (count > 1 && matched.get("count").getAsLong() == 1) matched.addProperty("count",count);
             return;
         }
-        if (!resolved.items().isEmpty()) {
-            slots.add(Bridge.slot("item",input,slots.size(),input ? 0 : 90,54+18*slots.size(),18,18,
-                    new ArrayList<>(resolved.items()),count));
-        } else if (!resolved.tags().isEmpty()) {
+        if (!resolved.tags().isEmpty()) {
             JsonObject row = Bridge.slot("item",input,slots.size(),input ? 0 : 90,54+18*slots.size(),18,18,
                     List.of(),count);
             row.addProperty("tag",resolved.tags().iterator().next());
