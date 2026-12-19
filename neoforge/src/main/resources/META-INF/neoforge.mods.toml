@@ -11,6 +11,9 @@ displayURL="https://github.com/Cashoffi/Modklin-dumper"
 logoFile="assets/modklin_bridge/icon.png"
 description="Export recipes, tags and item icons from your Minecraft pack to Modklin."
 
+[[mixins]]
+config="modklin_bridge.mixins.json"
+
 [[dependencies.modklin_bridge]]
 modId="minecraft"
 type="required"

@@ -178,6 +178,7 @@ final class Job {
             serverTask.join();
             serverTask = null;
             if (level != mc.level) throw new IOException("World changed");
+            CaptureScope.resetHits();
             collect();
             bridge.applyLayouts(pending.resolve("recipes.ndjson"));
             return false;
@@ -211,8 +212,12 @@ final class Job {
             } catch (Exception | LinkageError e) { bridge.partial("categories",c.id+": "+e); }
             return false;
         }
-        if (!iconsOnly && bridge.caps.getAsJsonObject("categories").has("file"))
+        if (!iconsOnly && bridge.caps.getAsJsonObject("categories").has("file")) {
+            long suppressed = CaptureScope.hitCount();
+            LogManager.getLogger("Modklin").info("JEI background capture suppressed {} slot ingredient draws across {} backgrounds",
+                    suppressed, savedBackgrounds);
             Publisher.json(pending,"categories.json",bridge.categories);
+        }
         Publisher.json(pending,"manifest.json",bridge.manifest);
         Publisher.commit(pending,iconsOnly);
         boolean partial = bridge.caps.entrySet().stream().anyMatch(e ->

@@ -118,8 +118,14 @@ abstract class JeiExport implements IModPlugin {
                     bridge.warn(id+": skipped display without slots");
                     continue;
                 }
-                c.display(out,original,slots,staticBackground,category.getWidth(),category.getHeight(),
+                Runnable fullLayout = () -> CaptureScope.runSuppressed(() -> {
+                    layout.setPosition(0,0);
+                    layout.drawRecipe(Capture.graphics(),-10000,-10000);
+                });
+                if (c.row.getAsJsonArray("slots").size() == 0) c.draw = fullLayout;
+                c.display(out,original,slots,fullLayout,category.getWidth(),category.getHeight(),
                         recipe instanceof RecipeHolder<?> holder ? holder.value() : recipe);
+                if (c.draw == fullLayout) c.alternateDraw = staticBackground;
             } catch (RuntimeException | LinkageError e) {
                 bridge.error(out,id+"/"+index,e);
             }
