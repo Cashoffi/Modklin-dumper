@@ -68,10 +68,11 @@ abstract class JeiExport implements IModPlugin {
         String id = category.getRecipeType().getUid().toString();
         if (Bridge.informationalCategory(id)) return;
         var bg = category.getBackground();
+        Runnable staticBackground = bg != null ? () -> bg.draw(Capture.graphics(),0,0) : null;
         Bridge.Category c = bridge.new Category("jei",id,category.getTitle().getString(),
                 category.getWidth(),category.getHeight());
         List<T> recipes = manager.createRecipeLookup(category.getRecipeType()).get().toList();
-        if (bg != null) c.draw = () -> bg.draw(Capture.graphics(),0,0);
+        if (staticBackground != null) c.draw = staticBackground;
         for (var entry : manager.createRecipeCatalystLookup(category.getRecipeType()).get().toList()) {
             Object catalyst = entry.getIngredient();
             if (catalyst instanceof ItemStack && !((ItemStack)catalyst).isEmpty()) {
@@ -113,40 +114,17 @@ abstract class JeiExport implements IModPlugin {
                 var view = layout.getRecipeSlotsView();
                 JsonArray slots = new JsonArray();
                 for (var slot : view.getSlotViews()) add(bridge,slots,slot,id,offsets.getOrDefault(slot,new ScreenPosition(0,0)));
-                Runnable fullLayout = () -> {
-                    // Render widgets as well as the static drawable, without baking in ingredients.
-                    try {
-                        for (var slot : view.getSlotViews()) {
-                            if (slot instanceof IRecipeSlotDrawable drawable) {
-                                drawable.clearDisplayOverrides();
-                                drawable.createDisplayOverrides();
-                            }
-                        }
-                        layout.setPosition(0,0);
-                        layout.drawRecipe(Capture.graphics(),-100,-100);
-                    } finally {
-                        for (var slot : view.getSlotViews())
-                            if (slot instanceof IRecipeSlotDrawable drawable) drawable.clearDisplayOverrides();
-                    }
-                };
-                Runnable categoryOnly = () -> {
-                    var graphics = Capture.graphics();
-                    if (bg != null) bg.draw(graphics,0,0);
-                    category.draw(recipe,view,graphics,-100,-100);
-                };
-                boolean useLayout = bg == null || id.startsWith("mekanism:")
-                        || bridge.types.getOrDefault(original,"").startsWith("mekanism:");
-                Runnable background = useLayout ? fullLayout : categoryOnly;
-                if (c.row.getAsJsonArray("slots").size() == 0) c.draw = background;
-                c.display(out,original,slots,background,category.getWidth(),category.getHeight(),
+                if (slots.size() == 0 && (original == null || !bridge.types.containsKey(original))) {
+                    bridge.warn(id+": skipped display without slots");
+                    continue;
+                }
+                c.display(out,original,slots,staticBackground,category.getWidth(),category.getHeight(),
                         recipe instanceof RecipeHolder<?> holder ? holder.value() : recipe);
-                if (c.draw == background) c.alternateDraw = useLayout ? categoryOnly : fullLayout;
             } catch (RuntimeException | LinkageError e) {
                 bridge.error(out,id+"/"+index,e);
             }
         }
         if (c.draw != null) backgrounds.add(c);
-        else bridge.partial("categories",id+": no drawable layout");
     }
 
     private void add(Bridge bridge, JsonArray slots, IRecipeSlotView slot, String category, ScreenPosition offset) {

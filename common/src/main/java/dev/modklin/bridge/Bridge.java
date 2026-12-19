@@ -235,9 +235,26 @@ final class Bridge {
         return String.join("|", parts);
     }
 
-    private void recordViewerLayout(String recipeId, String categoryId, JsonArray slots, int priority, String matchKind) {
+    private static int matchRank(String matchKind) {
+        if (matchKind == null) return 0;
+        return switch (matchKind) {
+            case "id" -> 3;
+            case "signature" -> 2;
+            case "output_unique" -> 1;
+            default -> 0;
+        };
+    }
+
+    private boolean canOverrideMatch(String recipeId, int priority, String matchKind) {
         int currentPriority = viewerPriority.getOrDefault(recipeId, 0);
-        if (currentPriority == 0 || priority > currentPriority) {
+        if (currentPriority == 0) return true;
+        if (priority > currentPriority) return true;
+        if (priority < currentPriority) return false;
+        return matchRank(matchKind) > matchRank(viewerMatchKind.get(recipeId));
+    }
+
+    private void recordViewerLayout(String recipeId, String categoryId, JsonArray slots, int priority, String matchKind) {
+        if (canOverrideMatch(recipeId, priority, matchKind)) {
             viewerSlots.put(recipeId, slots);
             viewerCategories.put(recipeId, categoryId);
             viewerPriority.put(recipeId, priority);
@@ -486,7 +503,7 @@ final class Bridge {
                 int priority = categoryPriority(id,type,station);
                 // A missing compat tag can leave the native input slot empty.
                 // Its output still has a precise position on this background.
-                if (outputs.size()>0 && (priority >= 3 || inputs.size()>0)) {
+                if (outputs.size()>0 && (priority >= 2 || inputs.size()>0)) {
                     recordViewerLayout(original,id,slots,priority,"id");
                 }
                 return;
@@ -500,14 +517,15 @@ final class Bridge {
                 if (outputs.size()==0) return;
             }
             String key = signature(slots);
-            if ((original == null || id.equals("minecraft:crafting")) && signatures.containsKey(key)) {
+            if ((original == null || !types.containsKey(original)) && signatures.containsKey(key)) {
                 String matchedType = signatures.get(key);
                 link(matchedType);
                 String uniqueId = uniqueSignatureIds.get(key);
-                if (uniqueId != null && !uniqueId.isEmpty() && outputs.size()>0
-                        && !"id".equals(viewerMatchKind.get(uniqueId))) {
+                if (uniqueId != null && !uniqueId.isEmpty() && outputs.size()>0) {
                     int priority = categoryPriority(id,matchedType,stationTypes.get(uniqueId));
-                    recordViewerLayout(uniqueId,id,slots,priority,"signature");
+                    if (canOverrideMatch(uniqueId,priority,"signature")) {
+                        recordViewerLayout(uniqueId,id,slots,priority,"signature");
+                    }
                 }
                 return;
             }
@@ -516,13 +534,13 @@ final class Bridge {
                     && inputs.size()>0 && outputs.size()>0) {
                 String outKey = outputKey(outputs);
                 String uniqueIncomplete = outKey.isEmpty() ? null : uniqueIncompleteOutputIds.get(id + "\n" + outKey);
-                String existingMatch = uniqueIncomplete == null ? null : viewerMatchKind.get(uniqueIncomplete);
-                if (uniqueIncomplete != null && !uniqueIncomplete.isEmpty()
-                        && !"id".equals(existingMatch) && !"signature".equals(existingMatch)) {
-                    link(types.get(uniqueIncomplete));
+                if (uniqueIncomplete != null && !uniqueIncomplete.isEmpty()) {
                     int priority = categoryPriority(id,types.get(uniqueIncomplete),stationTypes.get(uniqueIncomplete));
-                    recordViewerLayout(uniqueIncomplete,id,slots,priority,"output_unique");
-                    return;
+                    if (canOverrideMatch(uniqueIncomplete,priority,"output_unique")) {
+                        link(types.get(uniqueIncomplete));
+                        recordViewerLayout(uniqueIncomplete,id,slots,priority,"output_unique");
+                        return;
+                    }
                 }
             }
             link(id);

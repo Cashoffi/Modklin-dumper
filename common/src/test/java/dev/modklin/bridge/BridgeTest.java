@@ -1011,4 +1011,82 @@ public class BridgeTest {
         assertFalse(byId.get("demo:empower/dup_a").has("category_id"));
         assertFalse(byId.get("demo:empower/dup_b").has("category_id"));
     }
+
+    @Test public void nativeSignatureAndOutputMatchesOverrideForeignIdMatch() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray foreignSlots = new JsonArray();
+        foreignSlots.add(Bridge.slot("item",true,0,35,36,18,18,List.of("demo:base"),1));
+        foreignSlots.add(Bridge.slot("fluid",true,1,119,6,18,18,List.of("other_mod:xp"),50));
+        foreignSlots.add(Bridge.slot("item",false,2,141,36,18,18,List.of("demo:result_sig"),1));
+
+        JsonArray nativeSigSlots = new JsonArray();
+        nativeSigSlots.add(Bridge.slot("item",true,0,5,5,18,18,List.of("demo:base"),1));
+        nativeSigSlots.add(Bridge.slot("item",false,1,36,5,18,18,List.of("demo:result_sig"),1));
+
+        JsonArray foreignOutSlots = new JsonArray();
+        foreignOutSlots.add(Bridge.slot("item",true,0,35,36,18,18,List.of("demo:catalyst"),1));
+        foreignOutSlots.add(Bridge.slot("item",false,1,141,36,18,18,List.of("demo:result_out"),1));
+
+        JsonArray nativeOutSlots = new JsonArray();
+        nativeOutSlots.add(Bridge.slot("item",true,0,10,10,18,18,List.of("demo:catalyst"),1));
+        nativeOutSlots.add(Bridge.slot("item",false,1,120,10,18,18,List.of("demo:result_out"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:infusion/sig",
+                    obj("type","alpha:infusion","result",obj("id","demo:result_sig","count",1)),
+                    nativeSigSlots,false,null,"alpha:infusion");
+            b.manager(out,"demo:infusion/out",
+                    obj("type","alpha:table","result",obj("id","demo:result_out","count",1)),
+                    new JsonArray(),false,null,"alpha:table");
+
+            var foreign = b.new Category("jei","other_mod:infusing","Foreign",177,66);
+            foreign.display(out,"demo:infusion/sig",foreignSlots);
+            foreign.display(out,"demo:infusion/out",foreignOutSlots);
+
+            var nativeSig = b.new Category("jei","alpha:enchanting","Native Enchanting",170,56);
+            nativeSig.display(out,null,nativeSigSlots);
+
+            var nativeOut = b.new Category("jei","alpha:table","Native Table",170,56);
+            nativeOut.display(out,null,nativeOutSlots);
+        }
+        b.applyLayouts(file);
+        Map<String,JsonObject> byId = new HashMap<>();
+        for (String line : Files.readAllLines(file)) {
+            JsonObject row = parse(line);
+            byId.put(row.get("id").getAsString(),row);
+        }
+        JsonObject sigRow = byId.get("demo:infusion/sig");
+        assertEquals("alpha:enchanting",sigRow.get("category_id").getAsString());
+        assertEquals("signature",sigRow.get("layout_match").getAsString());
+        assertEquals(2,sigRow.getAsJsonArray("slots").size());
+
+        JsonObject outRow = byId.get("demo:infusion/out");
+        assertEquals("alpha:table",outRow.get("category_id").getAsString());
+        assertEquals("output_unique",outRow.get("layout_match").getAsString());
+        assertEquals(2,outRow.getAsJsonArray("slots").size());
+    }
+
+    @Test public void sameNamespaceIdMatchWithEmptyInputBeatsForeignCategory() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray foreignSlots = new JsonArray();
+        foreignSlots.add(Bridge.slot("item",true,0,35,36,18,18,List.of("demo:in"),1));
+        foreignSlots.add(Bridge.slot("item",false,1,141,36,18,18,List.of("demo:out"),1));
+
+        JsonArray nativeSlots = new JsonArray();
+        nativeSlots.add(Bridge.slot("item",true,0,5,5,18,18,List.of(),1));
+        nativeSlots.add(Bridge.slot("item",false,1,36,5,18,18,List.of("demo:out"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:infusion/empty",
+                    obj("type","alpha:infusion","result",obj("id","demo:out","count",1)),
+                    new JsonArray(),false,null,"alpha:infusion");
+            b.new Category("jei","other_mod:infusing","Foreign",177,66)
+                    .display(out,"demo:infusion/empty",foreignSlots);
+            b.new Category("jei","alpha:enchanting","Native",170,56)
+                    .display(out,"demo:infusion/empty",nativeSlots);
+        }
+        b.applyLayouts(file);
+        JsonObject row = parse(Files.readString(file));
+        assertEquals("alpha:enchanting",row.get("category_id").getAsString());
+    }
 }
