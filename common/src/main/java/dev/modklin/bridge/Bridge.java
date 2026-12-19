@@ -14,9 +14,14 @@ final class Bridge {
     final Set<String> chemicalIds = new HashSet<>();
     MekanismEnergy mekanismEnergy;
     final Map<String,String> types = new HashMap<>();
+    final Map<String,String> stationTypes = new HashMap<>();
     final Map<String,String> signatures = new HashMap<>();
+    private final Map<String,String> uniqueSignatureIds = new HashMap<>();
+    private final Map<String,String> uniqueEmptyOutputIds = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
     private final Map<String,String> viewerCategories = new HashMap<>();
+    private final Map<String,Integer> viewerPriority = new HashMap<>();
+    private final Map<String,String> viewerMatchKind = new HashMap<>();
     private final Set<String> categoryIds = new HashSet<>();
     private final Set<String> emptySpecialIds = new HashSet<>();
     final Set<String> displayIds = new HashSet<>();
@@ -186,6 +191,49 @@ final class Bridge {
         manager(out,id,raw,slots,special,recipe,null);
     }
 
+    private static String namespace(String id) {
+        if (id == null) return "";
+        int colon = id.indexOf(':');
+        return colon >= 0 ? id.substring(0, colon) : "";
+    }
+
+    private static int categoryPriority(String categoryId, String recipeType, String stationType) {
+        if (categoryId.equals(recipeType)) return 4;
+        if (stationType != null && categoryId.equals(stationType)) return 3;
+        String ns = namespace(categoryId);
+        if (!ns.isEmpty() && (ns.equals(namespace(recipeType)) || ns.equals(namespace(stationType)))) return 2;
+        return 1;
+    }
+
+    private static String outputKey(JsonArray outputs) {
+        if (outputs == null || outputs.size() == 0) return "";
+        List<String> parts = new ArrayList<>();
+        for (JsonElement e : outputs) {
+            JsonObject o = e.getAsJsonObject();
+            String kind = o.has("kind") && !o.get("kind").isJsonNull() ? o.get("kind").getAsString() : "item";
+            String id = o.has("id") && !o.get("id").isJsonNull() ? o.get("id").getAsString() : "";
+            if (id.isEmpty() && o.has("entries") && o.get("entries").isJsonArray() && o.getAsJsonArray("entries").size() > 0) {
+                id = o.getAsJsonArray("entries").get(0).getAsString();
+            }
+            if (id.isEmpty()) return "";
+            long count = o.has("count") && !o.get("count").isJsonNull() ? o.get("count").getAsLong() : 1;
+            if (o.has("amount") && !o.get("amount").isJsonNull()) count = o.get("amount").getAsLong();
+            parts.add(kind + ":" + id + ":" + count);
+        }
+        Collections.sort(parts);
+        return String.join("|", parts);
+    }
+
+    private void recordViewerLayout(String recipeId, String categoryId, JsonArray slots, int priority, String matchKind) {
+        int currentPriority = viewerPriority.getOrDefault(recipeId, 0);
+        if (currentPriority == 0 || priority > currentPriority) {
+            viewerSlots.put(recipeId, slots);
+            viewerCategories.put(recipeId, categoryId);
+            viewerPriority.put(recipeId, priority);
+            viewerMatchKind.put(recipeId, matchKind);
+        }
+    }
+
     void manager(BufferedWriter out, String id, JsonObject raw, JsonArray slots, boolean special,
                  Object recipe, String stationType) throws IOException {
         String type = raw.get("type").getAsString();
@@ -194,9 +242,24 @@ final class Bridge {
         JsonObject row = obj("id",id,"source","recipe_manager","id_origin","registry",
                 "recipe_type",type,"raw_json",raw,"slots",slots,"outputs",outputs);
         RecipeEnergy.nativeCost(this,row,raw);
-        if (stationType != null) row.addProperty("station_type",stationType);
+        if (stationType != null) {
+            row.addProperty("station_type",stationType);
+            stationTypes.put(id,stationType);
+        }
         types.put(id,type);
-        if (slots.size()>0) signatures.putIfAbsent(signature(slots),type);
+        if (slots.size()>0) {
+            String sig = signature(slots);
+            signatures.putIfAbsent(sig,type);
+            uniqueSignatureIds.merge(sig,id,(prev,next) -> prev.equals(next) ? prev : "");
+        } else {
+            String outKey = outputKey(outputs);
+            if (!outKey.isEmpty()) {
+                uniqueEmptyOutputIds.merge(type + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+                if (stationType != null && !stationType.equals(type)) {
+                    uniqueEmptyOutputIds.merge(stationType + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+                }
+            }
+        }
         if (special && outputs.size() == 0 && !hasSlotContent(slots,"input") && !hasSlotContent(slots,"output"))
             emptySpecialIds.add(id);
         out.write(JSON.toJson(row));
@@ -235,8 +298,11 @@ final class Bridge {
                     String id = row.get("id").getAsString();
                     JsonArray slots = viewerSlots.remove(id);
                     if (slots != null) {
+                        viewerPriority.remove(id);
                         String category = viewerCategories.remove(id);
                         if (category != null) row.addProperty("category_id",category);
+                        String matchKind = viewerMatchKind.remove(id);
+                        if (matchKind != null && !"id".equals(matchKind)) row.addProperty("layout_match",matchKind);
                         var energy = RecipeEnergy.input(row.getAsJsonArray("slots"));
                         var viewerEnergy = RecipeEnergy.input(slots);
                         if (viewerEnergy != null && (energy != null || RecipeEnergy.declared(row.getAsJsonObject("raw_json"))))
@@ -401,12 +467,13 @@ final class Bridge {
             }
             if (types.containsKey(original)) {
                 String type = types.get(original);
+                String station = stationTypes.get(original);
                 link(type);
+                int priority = categoryPriority(id,type,station);
                 // A missing compat tag can leave the native input slot empty.
                 // Its output still has a precise position on this background.
-                if (outputs.size()>0 && (id.equals(type) || (inputs.size()>0 && !viewerSlots.containsKey(original)))) {
-                    viewerSlots.put(original,slots);
-                    viewerCategories.put(original,id);
+                if (outputs.size()>0 && (priority >= 3 || inputs.size()>0)) {
+                    recordViewerLayout(original,id,slots,priority,"id");
                 }
                 return;
             }
@@ -420,8 +487,28 @@ final class Bridge {
             }
             String key = signature(slots);
             if ((original == null || id.equals("minecraft:crafting")) && signatures.containsKey(key)) {
-                link(signatures.get(key));
+                String matchedType = signatures.get(key);
+                link(matchedType);
+                String uniqueId = uniqueSignatureIds.get(key);
+                if (uniqueId != null && !uniqueId.isEmpty() && outputs.size()>0
+                        && !"id".equals(viewerMatchKind.get(uniqueId))) {
+                    int priority = categoryPriority(id,matchedType,stationTypes.get(uniqueId));
+                    recordViewerLayout(uniqueId,id,slots,priority,"signature");
+                }
                 return;
+            }
+            if ((original == null || !types.containsKey(original))
+                    && !id.startsWith("minecraft:")
+                    && inputs.size()>0 && outputs.size()>0) {
+                String outKey = outputKey(outputs);
+                String uniqueEmpty = outKey.isEmpty() ? null : uniqueEmptyOutputIds.get(id + "\n" + outKey);
+                if (uniqueEmpty != null && !uniqueEmpty.isEmpty()
+                        && !"id".equals(viewerMatchKind.get(uniqueEmpty))) {
+                    link(types.get(uniqueEmpty));
+                    int priority = categoryPriority(id,types.get(uniqueEmpty),stationTypes.get(uniqueEmpty));
+                    recordViewerLayout(uniqueEmpty,id,slots,priority,"output_unique");
+                    return;
+                }
             }
             link(id);
             String synthetic = "modklin_bridge:"+source+"/"+UUID.nameUUIDFromBytes(

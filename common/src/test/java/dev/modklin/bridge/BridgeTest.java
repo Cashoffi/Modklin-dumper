@@ -813,4 +813,138 @@ public class BridgeTest {
         assertEquals(Set.of("demo:special_with_viewer","demo:special_with_slots","minecraft:oak_button"),ids);
         assertEquals("complete",b.caps.getAsJsonObject("recipes").get("status").getAsString());
     }
+
+    @Test public void nativeNamespaceCategoryBeatsForeignCompatCategoryRegardlessOfOrder() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray foreignSlots = new JsonArray();
+        foreignSlots.add(Bridge.slot("item",true,0,35,36,18,18,List.of("demo:input"),1));
+        foreignSlots.add(Bridge.slot("fluid",true,1,119,6,18,18,List.of("other_mod:xp"),50));
+        foreignSlots.add(Bridge.slot("item",false,2,141,36,18,18,List.of("demo:output"),1));
+
+        JsonArray nativeSlots = new JsonArray();
+        nativeSlots.add(Bridge.slot("item",true,0,5,5,18,18,List.of("demo:input"),1));
+        nativeSlots.add(Bridge.slot("item",false,1,36,5,18,18,List.of("demo:output"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:infusion/by_type",
+                    obj("type","alpha:infusion","result",obj("id","demo:output","count",1)),
+                    new JsonArray(),false,null,"alpha:infusion");
+            b.manager(out,"demo:infusion/by_station",
+                    obj("type","beta:special_infusion","result",obj("id","demo:output","count",1)),
+                    new JsonArray(),false,null,"alpha:infusion");
+
+            var foreign = b.new Category("jei","other_mod:infusing","Foreign Infusing",177,66);
+            foreign.display(out,"demo:infusion/by_type",foreignSlots);
+            foreign.display(out,"demo:infusion/by_station",foreignSlots);
+
+            var nativeCat = b.new Category("jei","alpha:table","Native Table",170,56);
+            nativeCat.display(out,"demo:infusion/by_type",nativeSlots);
+            nativeCat.display(out,"demo:infusion/by_station",nativeSlots);
+        }
+        b.applyLayouts(file);
+        Map<String,JsonObject> rows = new HashMap<>();
+        for (String line : Files.readAllLines(file)) {
+            JsonObject row = parse(line);
+            rows.put(row.get("id").getAsString(),row);
+        }
+        assertEquals("alpha:table",rows.get("demo:infusion/by_type").get("category_id").getAsString());
+        assertEquals(2,rows.get("demo:infusion/by_type").getAsJsonArray("slots").size());
+        assertEquals("alpha:table",rows.get("demo:infusion/by_station").get("category_id").getAsString());
+        assertEquals(2,rows.get("demo:infusion/by_station").getAsJsonArray("slots").size());
+    }
+
+    @Test public void uniqueSignatureAttachesViewerSlotsAndCategoryWhenOriginalIdMissing() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray fallbackSlots = new JsonArray();
+        fallbackSlots.add(Bridge.slot("item",true,0,0,0,18,18,List.of("demo:ore"),1));
+        fallbackSlots.add(Bridge.slot("fluid",false,1,90,72,18,18,List.of("demo:molten"),1000));
+
+        JsonArray viewerSlots = new JsonArray();
+        viewerSlots.add(Bridge.slot("item",true,0,25,46,18,18,List.of("demo:ore"),1));
+        viewerSlots.add(Bridge.slot("fluid",false,1,71,23,16,64,List.of("demo:molten"),1000));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"pack:melter/ore",
+                    obj("type","demo:melter_raw","result",obj("id","demo:molten","amount",1000)),
+                    fallbackSlots,false,null,"demo:melter");
+            b.new Category("jei","demo:melter_view","Melter",138,98)
+                    .display(out,null,viewerSlots);
+        }
+        b.applyLayouts(file);
+        List<String> lines = Files.readAllLines(file);
+        assertEquals(1,lines.size());
+        JsonObject row = parse(lines.get(0));
+        assertEquals("pack:melter/ore",row.get("id").getAsString());
+        assertEquals("demo:melter_view",row.get("category_id").getAsString());
+        assertEquals("signature",row.get("layout_match").getAsString());
+        assertEquals(64,row.getAsJsonArray("slots").get(1).getAsJsonObject().get("height").getAsInt());
+    }
+
+    @Test public void ambiguousSignatureDoesNotAttachViewerSlots() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray fallbackSlots = new JsonArray();
+        fallbackSlots.add(Bridge.slot("item",true,0,0,0,18,18,List.of("demo:ore"),1));
+        fallbackSlots.add(Bridge.slot("fluid",false,1,90,72,18,18,List.of("demo:molten"),1000));
+
+        JsonArray viewerSlots = new JsonArray();
+        viewerSlots.add(Bridge.slot("item",true,0,25,46,18,18,List.of("demo:ore"),1));
+        viewerSlots.add(Bridge.slot("fluid",false,1,71,23,16,64,List.of("demo:molten"),1000));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"pack:melter/one",
+                    obj("type","demo:melter_raw","result",obj("id","demo:molten","amount",1000)),
+                    fallbackSlots,false,null,"demo:melter");
+            b.manager(out,"pack:melter/two",
+                    obj("type","demo:melter_raw","result",obj("id","demo:molten","amount",1000)),
+                    fallbackSlots,false,null,"demo:melter");
+            b.new Category("jei","demo:melter_view","Melter",138,98)
+                    .display(out,null,viewerSlots);
+        }
+        b.applyLayouts(file);
+        for (String line : Files.readAllLines(file)) {
+            JsonObject row = parse(line);
+            assertFalse(row.has("category_id"));
+            assertFalse(row.has("layout_match"));
+        }
+    }
+
+    @Test public void uniqueEmptySlotRecipeMatchesViewerLayoutWithoutGuessingAmbiguity() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray uniqueViewer = new JsonArray();
+        uniqueViewer.add(Bridge.slot("item",true,0,10,10,18,18,List.of("demo:gem"),1));
+        uniqueViewer.add(Bridge.slot("item",false,1,64,17,18,18,List.of("demo:pickaxe"),1));
+
+        JsonArray dupViewer = new JsonArray();
+        dupViewer.add(Bridge.slot("item",true,0,10,10,18,18,List.of("demo:dust"),1));
+        dupViewer.add(Bridge.slot("item",false,1,64,17,18,18,List.of("demo:shared"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:altar/pickaxe",
+                    obj("type","demo:altar_crafting","outputs",List.of(obj("id","demo:pickaxe","count",1))),
+                    new JsonArray(),false,null,"demo:altar_crafting");
+            b.manager(out,"demo:altar/shared_a",
+                    obj("type","demo:altar_crafting","outputs",List.of(obj("id","demo:shared","count",1))),
+                    new JsonArray(),false,null,"demo:altar_crafting");
+            b.manager(out,"demo:altar/shared_b",
+                    obj("type","demo:altar_crafting","outputs",List.of(obj("id","demo:shared","count",1))),
+                    new JsonArray(),false,null,"demo:altar_crafting");
+
+            var cat = b.new Category("jei","demo:altar_crafting","Altar",148,220);
+            cat.display(out,null,uniqueViewer);
+            cat.display(out,null,dupViewer);
+        }
+        b.applyLayouts(file);
+        Map<String,JsonObject> byId = new HashMap<>();
+        for (String line : Files.readAllLines(file)) {
+            JsonObject row = parse(line);
+            byId.put(row.get("id").getAsString(),row);
+        }
+        JsonObject matched = byId.get("demo:altar/pickaxe");
+        assertEquals("demo:altar_crafting",matched.get("category_id").getAsString());
+        assertEquals("output_unique",matched.get("layout_match").getAsString());
+        assertEquals(2,matched.getAsJsonArray("slots").size());
+
+        assertFalse(byId.get("demo:altar/shared_a").has("category_id"));
+        assertFalse(byId.get("demo:altar/shared_b").has("category_id"));
+    }
 }
