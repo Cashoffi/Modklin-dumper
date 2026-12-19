@@ -7,10 +7,11 @@ import java.util.*;
 // both before export and after a viewer replaces the vanilla layout.
 final class Resources {
     private static final Set<String> INPUTS = Set.of("input","inputs","ingredient","ingredients","fluid_ingredients",
-            "fluid_input","fluidInput","chemical_input","chemicalInput","left_input","right_input",
-            "leftInput","rightInput");
+            "fluid_input","fluidInput","fluid_inputs","fluidInputs","input_fluid","inputFluid",
+            "chemical_input","chemicalInput","left_input","right_input","leftInput","rightInput");
     private static final Set<String> OUTPUTS = Set.of("output","outputs","result","results","fluid_results",
-            "fluid_output","fluidOutput","chemical_output","chemicalOutput","left_output","right_output",
+            "fluid_output","fluidOutput","fluid_outputs","fluidOutputs","output_fluid","outputFluid",
+            "chemical_output","chemicalOutput","left_output","right_output",
             "leftOutput","rightOutput","main_output","mainOutput","secondary_output","secondaryOutput",
             "energy_output","energyOutput");
 

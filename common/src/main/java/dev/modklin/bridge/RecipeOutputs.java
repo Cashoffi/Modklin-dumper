@@ -58,7 +58,7 @@ final class RecipeOutputs {
     static JsonArray read(JsonObject raw, JsonArray slots, boolean syncSlots, boolean droplets) {
         List<JsonElement> results = new ArrayList<>();
         collect(results,field(raw,"main_output","mainOutput","results","result","outputs","output"));
-        collect(results,field(raw,"fluid_results"));
+        collect(results,field(raw,"fluid_results","fluid_output","fluidOutput","output_fluid","outputFluid"));
         int secondaryStart = results.size();
         collect(results,field(raw,"secondary_output","secondaryOutput"));
         boolean namedSecondary = results.size() > secondaryStart;

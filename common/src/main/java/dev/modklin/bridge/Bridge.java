@@ -17,7 +17,9 @@ final class Bridge {
     final Map<String,String> stationTypes = new HashMap<>();
     final Map<String,String> signatures = new HashMap<>();
     private final Map<String,String> uniqueSignatureIds = new HashMap<>();
-    private final Map<String,String> uniqueIncompleteOutputIds = new HashMap<>();
+    private final Map<String,String> physicalSignatures = new HashMap<>();
+    private final Map<String,String> uniquePhysicalSignatureIds = new HashMap<>();
+    private final Map<String,String> uniqueOutputIds = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
     private final Map<String,String> viewerCategories = new HashMap<>();
     private final Map<String,Integer> viewerPriority = new HashMap<>();
@@ -112,15 +114,25 @@ final class Bridge {
     }
 
     static String signature(JsonArray slots) {
+        return signature(slots, false);
+    }
+
+    static String physicalSignature(JsonArray slots) {
+        return signature(slots, true);
+    }
+
+    private static String signature(JsonArray slots, boolean skipEnergy) {
         List<String> parts = new ArrayList<>();
         for (JsonElement e : slots) {
             JsonObject s = e.getAsJsonObject();
+            String kind = s.get("kind").getAsString();
+            if (skipEnergy && "energy".equals(kind)) continue;
             List<String> ids = new ArrayList<>();
             for (JsonElement id : s.getAsJsonArray("entries")) ids.add(id.getAsString());
             if (s.has("variants")) for (var v : s.getAsJsonArray("variants")) ids.add(v.toString());
             Collections.sort(ids);
             if (s.has("tag")) ids.add("#"+s.get("tag").getAsString());
-            if (ids.isEmpty() && !"energy".equals(s.get("kind").getAsString())) continue;
+            if (ids.isEmpty() && !"energy".equals(kind)) continue;
             parts.add(s.get("kind").toString()+s.get("role")+s.get("count")+ids);
         }
         Collections.sort(parts);
@@ -174,17 +186,6 @@ final class Bridge {
             JsonObject s = e.getAsJsonObject();
             if (!role.equals(s.get("role").getAsString())) continue;
             if (s.getAsJsonArray("entries").size() > 0 || s.has("tag") || "energy".equals(s.get("kind").getAsString()))
-                return true;
-        }
-        return false;
-    }
-
-    private static boolean hasPhysicalSlotContent(JsonArray slots, String role) {
-        for (JsonElement e : slots) {
-            JsonObject s = e.getAsJsonObject();
-            if (!role.equals(s.get("role").getAsString())) continue;
-            if ("energy".equals(s.get("kind").getAsString())) continue;
-            if (s.getAsJsonArray("entries").size() > 0 || s.has("tag"))
                 return true;
         }
         return false;
@@ -279,16 +280,19 @@ final class Bridge {
             String sig = signature(slots);
             signatures.putIfAbsent(sig,type);
             uniqueSignatureIds.merge(sig,id,(prev,next) -> prev.equals(next) ? prev : "");
+            String physSig = physicalSignature(slots);
+            if (!"[]".equals(physSig)) {
+                physicalSignatures.putIfAbsent(physSig,type);
+                uniquePhysicalSignatureIds.merge(physSig,id,(prev,next) -> prev.equals(next) ? prev : "");
+            }
         }
-        // Incomplete recipes (empty, energy-only, or missing physical input/output slots)
-        // can attach a viewer layout when (recipe_type|station_type, outputs) is strictly unique.
-        if (!hasPhysicalSlotContent(slots,"input") || !hasPhysicalSlotContent(slots,"output")) {
-            String outKey = outputKey(outputs);
-            if (!outKey.isEmpty()) {
-                uniqueIncompleteOutputIds.merge(type + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
-                if (stationType != null && !stationType.equals(type)) {
-                    uniqueIncompleteOutputIds.merge(stationType + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
-                }
+        // Attach a viewer layout when (recipe_type|station_type, outputs) is strictly unique
+        // across all recipes of that type, without stealing an existing higher-rank match.
+        String outKey = outputKey(outputs);
+        if (!outKey.isEmpty()) {
+            uniqueOutputIds.merge(type + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+            if (stationType != null && !stationType.equals(type)) {
+                uniqueOutputIds.merge(stationType + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
             }
         }
         if (special && outputs.size() == 0 && !hasSlotContent(slots,"input") && !hasSlotContent(slots,"output"))
@@ -529,16 +533,30 @@ final class Bridge {
                 }
                 return;
             }
+            String physKey = physicalSignature(slots);
+            if ((original == null || !types.containsKey(original))
+                    && !"[]".equals(physKey) && physicalSignatures.containsKey(physKey)) {
+                String matchedType = physicalSignatures.get(physKey);
+                link(matchedType);
+                String uniqueId = uniquePhysicalSignatureIds.get(physKey);
+                if (uniqueId != null && !uniqueId.isEmpty() && outputs.size()>0) {
+                    int priority = categoryPriority(id,matchedType,stationTypes.get(uniqueId));
+                    if (canOverrideMatch(uniqueId,priority,"signature")) {
+                        recordViewerLayout(uniqueId,id,slots,priority,"signature");
+                    }
+                }
+                return;
+            }
             if ((original == null || !types.containsKey(original))
                     && !id.startsWith("minecraft:")
                     && inputs.size()>0 && outputs.size()>0) {
                 String outKey = outputKey(outputs);
-                String uniqueIncomplete = outKey.isEmpty() ? null : uniqueIncompleteOutputIds.get(id + "\n" + outKey);
-                if (uniqueIncomplete != null && !uniqueIncomplete.isEmpty()) {
-                    int priority = categoryPriority(id,types.get(uniqueIncomplete),stationTypes.get(uniqueIncomplete));
-                    if (canOverrideMatch(uniqueIncomplete,priority,"output_unique")) {
-                        link(types.get(uniqueIncomplete));
-                        recordViewerLayout(uniqueIncomplete,id,slots,priority,"output_unique");
+                String uniqueOutput = outKey.isEmpty() ? null : uniqueOutputIds.get(id + "\n" + outKey);
+                if (uniqueOutput != null && !uniqueOutput.isEmpty()) {
+                    int priority = categoryPriority(id,types.get(uniqueOutput),stationTypes.get(uniqueOutput));
+                    if (canOverrideMatch(uniqueOutput,priority,"output_unique")) {
+                        link(types.get(uniqueOutput));
+                        recordViewerLayout(uniqueOutput,id,slots,priority,"output_unique");
                         return;
                     }
                 }

@@ -1089,4 +1089,104 @@ public class BridgeTest {
         JsonObject row = parse(Files.readString(file));
         assertEquals("alpha:enchanting",row.get("category_id").getAsString());
     }
+
+    @Test public void physicalSignatureMatchesWhenManagerHasEnergyAndViewerDoesNot() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray managerSlots = new JsonArray();
+        managerSlots.add(Bridge.slot("item",true,0,0,0,18,18,List.of("demo:ore"),1));
+        managerSlots.add(Bridge.slot("fluid",true,1,18,0,18,18,List.of("demo:acid"),250));
+        managerSlots.add(Bridge.slot("item",false,2,90,18,18,18,List.of("demo:lens"),1));
+        managerSlots.add(Bridge.slot("energy",true,3,0,54,18,18,List.of(),6000));
+
+        JsonArray viewerSlots = new JsonArray();
+        viewerSlots.add(Bridge.slot("item",true,0,24,18,18,18,List.of("demo:ore"),1));
+        viewerSlots.add(Bridge.slot("fluid",true,1,33,32,12,47,List.of("demo:acid"),250));
+        viewerSlots.add(Bridge.slot("item",false,2,119,16,18,18,List.of("demo:lens"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:chamber/lens",
+                    obj("type","demo:chamber","output",obj("id","demo:lens","count",1)),
+                    managerSlots,false,null,"demo:chamber");
+            b.new Category("jei","demo:chamber","Chamber",160,82)
+                    .display(out,null,viewerSlots);
+        }
+        b.applyLayouts(file);
+        List<String> lines = Files.readAllLines(file);
+        assertEquals(1,lines.size());
+        JsonObject row = parse(lines.get(0));
+        assertEquals("demo:chamber/lens",row.get("id").getAsString());
+        assertEquals("demo:chamber",row.get("category_id").getAsString());
+        assertEquals("signature",row.get("layout_match").getAsString());
+        assertEquals(4,row.getAsJsonArray("slots").size());
+        assertEquals(47,row.getAsJsonArray("slots").get(1).getAsJsonObject().get("height").getAsInt());
+    }
+
+    @Test public void uniqueCompleteRecipeMatchesOutputWhenViewerOmitsIdAndSignatureDiffers() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonObject rawUnique = obj("type","demo:chamber",
+                "input",List.of(obj("tag","c:glass_panes")),
+                "inputFluid",obj("id","demo:latex","amount",250),
+                "output",obj("id","demo:brown_lens","count",1));
+        JsonObject rawDupA = obj("type","demo:chamber",
+                "input",List.of(obj("item","demo:a")),
+                "output",obj("id","demo:shared_lens","count",1));
+        JsonObject rawDupB = obj("type","demo:chamber",
+                "input",List.of(obj("item","demo:b")),
+                "output",obj("id","demo:shared_lens","count",1));
+
+        JsonArray viewerUnique = new JsonArray();
+        viewerUnique.add(Bridge.slot("item",true,0,24,18,18,18,List.of("minecraft:glass_pane","minecraft:brown_stained_glass_pane"),1));
+        viewerUnique.add(Bridge.slot("fluid",true,1,33,32,12,47,List.of("demo:latex"),250));
+        viewerUnique.add(Bridge.slot("item",false,2,119,16,18,18,List.of("demo:brown_lens"),1));
+
+        JsonArray viewerDup = new JsonArray();
+        viewerDup.add(Bridge.slot("item",true,0,24,18,18,18,List.of("demo:c"),1));
+        viewerDup.add(Bridge.slot("item",false,1,119,16,18,18,List.of("demo:shared_lens"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:chamber/brown_lens",rawUnique,new JsonArray(),false,null,"demo:chamber");
+            b.manager(out,"demo:chamber/dup_a",rawDupA,new JsonArray(),false,null,"demo:chamber");
+            b.manager(out,"demo:chamber/dup_b",rawDupB,new JsonArray(),false,null,"demo:chamber");
+            var cat = b.new Category("jei","demo:chamber","Chamber",160,82);
+            cat.display(out,null,viewerUnique);
+            cat.display(out,null,viewerDup);
+        }
+        b.applyLayouts(file);
+        Map<String,JsonObject> byId = new HashMap<>();
+        for (String line : Files.readAllLines(file)) {
+            JsonObject row = parse(line);
+            byId.put(row.get("id").getAsString(),row);
+        }
+        JsonObject unique = byId.get("demo:chamber/brown_lens");
+        assertEquals("demo:chamber",unique.get("category_id").getAsString());
+        assertEquals("output_unique",unique.get("layout_match").getAsString());
+        assertEquals(3,unique.getAsJsonArray("slots").size());
+        assertEquals("fluid",unique.getAsJsonArray("slots").get(1).getAsJsonObject().get("kind").getAsString());
+        assertFalse(byId.get("demo:chamber/dup_a").has("category_id"));
+        assertFalse(byId.get("demo:chamber/dup_b").has("category_id"));
+    }
+
+    @Test public void inputFluidAndOutputFluidAreParsedAsFluidSlotsAndOutputs() throws IOException {
+        JsonObject raw = obj("type","demo:chamber",
+                "inputFluid",obj("id","demo:latex","amount",250),
+                "outputFluid",obj("id","demo:rubber","amount",100));
+        StringWriter data = new StringWriter();
+        try (BufferedWriter out = new BufferedWriter(data)) {
+            b.manager(out,"demo:chamber/fluids",raw,new JsonArray());
+        }
+        JsonObject row = parse(data.toString());
+        JsonArray slots = row.getAsJsonArray("slots");
+        assertEquals(2,slots.size());
+        assertEquals("fluid",slots.get(0).getAsJsonObject().get("kind").getAsString());
+        assertEquals("input",slots.get(0).getAsJsonObject().get("role").getAsString());
+        assertEquals(250,slots.get(0).getAsJsonObject().get("amount").getAsInt());
+        assertEquals("fluid",slots.get(1).getAsJsonObject().get("kind").getAsString());
+        assertEquals("output",slots.get(1).getAsJsonObject().get("role").getAsString());
+        assertEquals(100,slots.get(1).getAsJsonObject().get("amount").getAsInt());
+        JsonArray outputs = row.getAsJsonArray("outputs");
+        assertEquals(1,outputs.size());
+        assertEquals("fluid",outputs.get(0).getAsJsonObject().get("kind").getAsString());
+        assertEquals("demo:rubber",outputs.get(0).getAsJsonObject().get("id").getAsString());
+        assertEquals(100,outputs.get(0).getAsJsonObject().get("amount").getAsInt());
+    }
 }
