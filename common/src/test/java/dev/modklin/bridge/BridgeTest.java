@@ -947,4 +947,68 @@ public class BridgeTest {
         assertFalse(byId.get("demo:altar/shared_a").has("category_id"));
         assertFalse(byId.get("demo:altar/shared_b").has("category_id"));
     }
+
+    @Test public void incompleteRecipeWithOutputAndEnergyMatchesUniqueViewerLayout() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonArray outputAndEnergy = new JsonArray();
+        outputAndEnergy.add(Bridge.slot("item",false,0,90,18,18,18,List.of("demo:empowered"),1));
+        outputAndEnergy.add(Bridge.slot("energy",true,1,0,72,18,18,List.of(),50000));
+
+        JsonArray energyOnly = new JsonArray();
+        energyOnly.add(Bridge.slot("energy",true,0,0,54,18,18,List.of(),20));
+
+        JsonArray viewerEmpower = new JsonArray();
+        viewerEmpower.add(Bridge.slot("item",true,0,10,10,18,18,List.of("demo:base"),1));
+        viewerEmpower.add(Bridge.slot("item",true,1,30,10,18,18,List.of("demo:mod_a"),1));
+        viewerEmpower.add(Bridge.slot("item",false,2,100,10,18,18,List.of("demo:empowered"),1));
+
+        JsonArray viewerCompress = new JsonArray();
+        viewerCompress.add(Bridge.slot("item",true,0,45,53,18,18,List.of("demo:block"),1));
+        viewerCompress.add(Bridge.slot("item",false,1,93,53,18,18,List.of("demo:plate"),9));
+
+        JsonArray viewerAmbiguous = new JsonArray();
+        viewerAmbiguous.add(Bridge.slot("item",true,0,10,10,18,18,List.of("demo:dust"),1));
+        viewerAmbiguous.add(Bridge.slot("item",false,1,100,10,18,18,List.of("demo:dup"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"demo:empower/item",
+                    obj("type","demo:empower","energy",50000,"result",obj("id","demo:empowered","count",1)),
+                    outputAndEnergy,false,null,"demo:empower");
+            b.manager(out,"demo:compress/plate",
+                    obj("type","demo:compress","energy",20,"result",obj("id","demo:plate","count",9)),
+                    energyOnly,false,null,"demo:compress");
+            b.manager(out,"demo:empower/dup_a",
+                    obj("type","demo:empower","energy",50000,"result",obj("id","demo:dup","count",1)),
+                    outputAndEnergy,false,null,"demo:empower");
+            b.manager(out,"demo:empower/dup_b",
+                    obj("type","demo:empower","energy",50000,"result",obj("id","demo:dup","count",1)),
+                    outputAndEnergy,false,null,"demo:empower");
+
+            var empowerCat = b.new Category("jei","demo:empower","Empower",135,80);
+            empowerCat.display(out,null,viewerEmpower);
+            empowerCat.display(out,null,viewerAmbiguous);
+
+            b.new Category("jei","demo:compress","Compress",180,110)
+                    .display(out,null,viewerCompress);
+        }
+        b.applyLayouts(file);
+        Map<String,JsonObject> byId = new HashMap<>();
+        for (String line : Files.readAllLines(file)) {
+            JsonObject row = parse(line);
+            byId.put(row.get("id").getAsString(),row);
+        }
+
+        JsonObject empowered = byId.get("demo:empower/item");
+        assertEquals("demo:empower",empowered.get("category_id").getAsString());
+        assertEquals("output_unique",empowered.get("layout_match").getAsString());
+        assertEquals(4,empowered.getAsJsonArray("slots").size());
+
+        JsonObject compressed = byId.get("demo:compress/plate");
+        assertEquals("demo:compress",compressed.get("category_id").getAsString());
+        assertEquals("output_unique",compressed.get("layout_match").getAsString());
+        assertEquals(3,compressed.getAsJsonArray("slots").size());
+
+        assertFalse(byId.get("demo:empower/dup_a").has("category_id"));
+        assertFalse(byId.get("demo:empower/dup_b").has("category_id"));
+    }
 }
