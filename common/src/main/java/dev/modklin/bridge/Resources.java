@@ -31,10 +31,11 @@ final class Resources {
             if (!input && !OUTPUTS.contains(name)) continue;
             JsonElement value = field.getValue();
             if (value.isJsonNull()) continue;
-            Iterable<JsonElement> specs = value instanceof JsonArray array ? array : List.of(value);
+            boolean fromArray = value instanceof JsonArray;
+            Iterable<JsonElement> specs = fromArray ? (JsonArray) value : List.of(value);
             for (var spec : specs) {
                 try {
-                    add(bridge,slots,available,input,name,spec,droplets);
+                    add(bridge,slots,available,input,name,spec,droplets,fromArray);
                 } catch (RuntimeException e) {
                     bridge.warn(raw.get("type")+" invalid "+name+": "+e.getMessage());
                 }
@@ -213,7 +214,7 @@ final class Resources {
     }
 
     private static void add(Bridge bridge, JsonArray slots, List<JsonObject> available, boolean input,
-                            String name, JsonElement value, boolean droplets) {
+                            String name, JsonElement value, boolean droplets, boolean fromArray) {
         JsonObject spec = value instanceof JsonObject o ? o : new JsonObject();
         String kind = text(spec,"kind");
         if ((name.equals("main_output") || name.equals("mainOutput")
@@ -223,12 +224,23 @@ final class Resources {
             addItemIngredient(bridge,slots,available,false,value);
             return;
         }
+        String type = text(spec,"type");
+        boolean plainInput = input && fromArray && kind == null && type == null
+                && !name.startsWith("fluid") && !name.startsWith("chemical") && !name.startsWith("energy")
+                && !spec.has("fluid") && !spec.has("chemical") && !spec.has("gas") && !spec.has("energy")
+                && !spec.has("fluid_tag") && !spec.has("fluidTag")
+                && !spec.has("chemical_tag") && !spec.has("chemicalTag")
+                && !spec.has("amount");
+        if (plainInput && (spec.has("item") || spec.has("tag") || spec.has("ingredient")
+                || value instanceof JsonArray || (value instanceof JsonPrimitive p && p.isString()))) {
+            addItemIngredient(bridge,slots,available,input,value);
+            return;
+        }
         if ("item".equals(kind) || "tag".equals(kind) || spec.has("item")) {
             String item = text(spec,"item");
             if (item != null) consumeItemSlot(available,input,normalizeId(item));
             return;
         }
-        String type = text(spec,"type");
         if (kind == null && input && !name.startsWith("fluid") && !name.startsWith("chemical") && !name.startsWith("energy")
                 && !spec.has("fluid") && !spec.has("chemical") && !spec.has("gas") && !spec.has("energy")
                 && ((type != null && NEOFORGE_ITEM_TYPES.contains(type))

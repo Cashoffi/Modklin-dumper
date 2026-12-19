@@ -1189,4 +1189,107 @@ public class BridgeTest {
         assertEquals("demo:rubber",outputs.get(0).getAsJsonObject().get("id").getAsString());
         assertEquals(100,outputs.get(0).getAsJsonObject().get("amount").getAsInt());
     }
+
+    @Test public void inputArrayOfTagsAndItemsIsParsedIntoInputSlots() throws IOException {
+        JsonObject raw = obj("type","demo:chamber_machine",
+                "input",List.of(
+                        obj("tag","c:glass_panes"),
+                        obj("tag","c:glass_panes"),
+                        obj("item","minecraft:brown_dye")),
+                "inputFluid",obj("fluid","demo:latex","amount",250),
+                "output",obj("id","demo:brown_lens","count",1));
+        StringWriter data = new StringWriter();
+        try (BufferedWriter out = new BufferedWriter(data)) {
+            b.manager(out,"demo:chamber_machine/brown_lens",raw,new JsonArray());
+        }
+        JsonObject row = parse(data.toString());
+        JsonArray slots = row.getAsJsonArray("slots");
+        assertEquals(4,slots.size());
+        int itemInputs = 0, glassTags = 0, dyeItems = 0, fluidInputs = 0;
+        for (JsonElement element : slots) {
+            JsonObject slot = element.getAsJsonObject();
+            String kind = slot.get("kind").getAsString();
+            String role = slot.get("role").getAsString();
+            if ("item".equals(kind) && "input".equals(role)) {
+                itemInputs++;
+                if (slot.has("tag") && "c:glass_panes".equals(slot.get("tag").getAsString())) glassTags++;
+                if (slot.getAsJsonArray("entries").contains(new JsonPrimitive("minecraft:brown_dye"))) dyeItems++;
+            } else if ("fluid".equals(kind) && "input".equals(role)) {
+                fluidInputs++;
+                assertEquals(250,slot.get("amount").getAsInt());
+            }
+        }
+        assertEquals(3,itemInputs);
+        assertEquals(2,glassTags);
+        assertEquals(1,dyeItems);
+        assertEquals(1,fluidInputs);
+    }
+
+    @Test public void sameNamespaceOutputUniqueMatchesWhenCategoryDiffersFromRecipeType() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonObject rawUnique = obj("type","alpha:dissolution_chamber",
+                "input",List.of(obj("tag","c:glass_panes"),obj("tag","c:dyes/brown")),
+                "inputFluid",obj("fluid","alpha:latex","amount",250),
+                "output",obj("id","alpha:brown_lens","count",1));
+        JsonObject rawAmbigA = obj("type","alpha:dissolution_chamber",
+                "input",List.of(obj("item","alpha:a")),
+                "output",obj("id","alpha:shared","count",1));
+        JsonObject rawAmbigB = obj("type","alpha:other_machine",
+                "input",List.of(obj("item","alpha:b")),
+                "output",obj("id","alpha:shared","count",1));
+        JsonObject rawProtected = obj("type","alpha:exact_type",
+                "input",List.of(obj("tag","c:ingots/iron")),
+                "output",obj("id","alpha:protected","count",1));
+
+        JsonArray viewerUnique = new JsonArray();
+        viewerUnique.add(Bridge.slot("item",true,0,23,10,18,18,List.of("minecraft:glass_pane","minecraft:brown_stained_glass_pane"),1));
+        viewerUnique.add(Bridge.slot("item",true,1,69,32,18,18,List.of("minecraft:brown_dye"),1));
+        viewerUnique.add(Bridge.slot("fluid",true,2,48,35,18,18,List.of("alpha:latex"),250));
+        viewerUnique.add(Bridge.slot("item",false,3,118,15,18,18,List.of("alpha:brown_lens"),1));
+
+        JsonArray viewerAmbig = new JsonArray();
+        viewerAmbig.add(Bridge.slot("item",true,0,23,10,18,18,List.of("alpha:c"),1));
+        viewerAmbig.add(Bridge.slot("item",false,1,118,15,18,18,List.of("alpha:shared"),1));
+
+        JsonArray viewerExact = new JsonArray();
+        viewerExact.add(Bridge.slot("item",true,0,12,12,18,18,List.of("minecraft:iron_ingot"),1));
+        viewerExact.add(Bridge.slot("item",false,1,80,12,18,18,List.of("alpha:protected"),1));
+
+        JsonArray viewerAlias = new JsonArray();
+        viewerAlias.add(Bridge.slot("item",true,0,23,10,18,18,List.of("minecraft:iron_ingot"),1));
+        viewerAlias.add(Bridge.slot("item",false,1,118,15,18,18,List.of("alpha:protected"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"alpha:dissolution_chamber/brown_lens",rawUnique,new JsonArray(),false,null,"alpha:dissolution_chamber");
+            b.manager(out,"alpha:dissolution_chamber/shared",rawAmbigA,new JsonArray(),false,null,"alpha:dissolution_chamber");
+            b.manager(out,"alpha:other_machine/shared",rawAmbigB,new JsonArray(),false,null,"alpha:other_machine");
+            b.manager(out,"alpha:exact_type/protected",rawProtected,new JsonArray(),false,null,"alpha:exact_type");
+
+            var aliasCat = b.new Category("jei","alpha:dissolution","Dissolution",160,82);
+            aliasCat.display(out,null,viewerUnique);
+            aliasCat.display(out,null,viewerAmbig);
+            aliasCat.display(out,null,viewerAlias);
+
+            var exactCat = b.new Category("jei","alpha:exact_type","Exact",120,60);
+            exactCat.display(out,"alpha:exact_type/protected",viewerExact);
+        }
+        b.applyLayouts(file);
+        Map<String,JsonObject> byId = new HashMap<>();
+        for (String line : Files.readAllLines(file)) {
+            JsonObject row = parse(line);
+            byId.put(row.get("id").getAsString(),row);
+        }
+
+        JsonObject matched = byId.get("alpha:dissolution_chamber/brown_lens");
+        assertEquals("alpha:dissolution",matched.get("category_id").getAsString());
+        assertEquals("output_unique",matched.get("layout_match").getAsString());
+        assertEquals(4,matched.getAsJsonArray("slots").size());
+
+        assertFalse(byId.get("alpha:dissolution_chamber/shared").has("category_id"));
+        assertFalse(byId.get("alpha:other_machine/shared").has("category_id"));
+
+        JsonObject protectedRow = byId.get("alpha:exact_type/protected");
+        assertEquals("alpha:exact_type",protectedRow.get("category_id").getAsString());
+        assertFalse(protectedRow.has("layout_match"));
+    }
 }

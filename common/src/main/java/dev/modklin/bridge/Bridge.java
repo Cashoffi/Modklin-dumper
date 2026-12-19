@@ -20,6 +20,7 @@ final class Bridge {
     private final Map<String,String> physicalSignatures = new HashMap<>();
     private final Map<String,String> uniquePhysicalSignatureIds = new HashMap<>();
     private final Map<String,String> uniqueOutputIds = new HashMap<>();
+    private final Map<String,String> uniqueNamespaceOutputIds = new HashMap<>();
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
     private final Map<String,String> viewerCategories = new HashMap<>();
     private final Map<String,Integer> viewerPriority = new HashMap<>();
@@ -294,6 +295,14 @@ final class Bridge {
             if (stationType != null && !stationType.equals(type)) {
                 uniqueOutputIds.merge(stationType + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
             }
+            String ns = namespace(type);
+            if (!ns.isEmpty()) {
+                uniqueNamespaceOutputIds.merge(ns + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+            }
+            String stationNs = namespace(stationType);
+            if (!stationNs.isEmpty() && !stationNs.equals(ns)) {
+                uniqueNamespaceOutputIds.merge(stationNs + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+            }
         }
         if (special && outputs.size() == 0 && !hasSlotContent(slots,"input") && !hasSlotContent(slots,"output"))
             emptySpecialIds.add(id);
@@ -551,7 +560,14 @@ final class Bridge {
                     && !id.startsWith("minecraft:")
                     && inputs.size()>0 && outputs.size()>0) {
                 String outKey = outputKey(outputs);
-                String uniqueOutput = outKey.isEmpty() ? null : uniqueOutputIds.get(id + "\n" + outKey);
+                String exactKey = outKey.isEmpty() ? null : id + "\n" + outKey;
+                String uniqueOutput = exactKey == null ? null : uniqueOutputIds.get(exactKey);
+                if (exactKey != null && uniqueOutput == null && !uniqueOutputIds.containsKey(exactKey)) {
+                    String ns = namespace(id);
+                    if (!ns.isEmpty()) {
+                        uniqueOutput = uniqueNamespaceOutputIds.get(ns + "\n" + outKey);
+                    }
+                }
                 if (uniqueOutput != null && !uniqueOutput.isEmpty()) {
                     int priority = categoryPriority(id,types.get(uniqueOutput),stationTypes.get(uniqueOutput));
                     if (canOverrideMatch(uniqueOutput,priority,"output_unique")) {
