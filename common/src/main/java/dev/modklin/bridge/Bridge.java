@@ -21,6 +21,11 @@ final class Bridge {
     private final Map<String,String> uniquePhysicalSignatureIds = new HashMap<>();
     private final Map<String,String> uniqueOutputIds = new HashMap<>();
     private final Map<String,String> uniqueNamespaceOutputIds = new HashMap<>();
+    private final Map<String,String> uniqueInputIds = new HashMap<>();
+    private final Map<String,List<RecipeCandidate>> outputCandidates = new HashMap<>();
+    private final Map<String,List<RecipeCandidate>> namespaceOutputCandidates = new HashMap<>();
+
+    private record RecipeCandidate(String id, List<String> concreteInputs) {}
     final Map<String,JsonArray> viewerSlots = new HashMap<>();
     private final Map<String,String> viewerCategories = new HashMap<>();
     private final Map<String,Integer> viewerPriority = new HashMap<>();
@@ -237,6 +242,61 @@ final class Bridge {
         return String.join("|", parts);
     }
 
+    private static List<String> concreteInputs(JsonArray slots) {
+        if (slots == null || slots.size() == 0) return List.of();
+        List<String> parts = new ArrayList<>();
+        for (JsonElement e : slots) {
+            JsonObject s = e.getAsJsonObject();
+            if (!"input".equals(s.get("role").getAsString())) continue;
+            String kind = s.get("kind").getAsString();
+            if ("energy".equals(kind)) continue;
+            if (s.has("tag")) continue;
+            JsonArray entries = s.getAsJsonArray("entries");
+            if (entries == null || entries.size() != 1) continue;
+            String id = entries.get(0).getAsString();
+            if (id.isEmpty()) continue;
+            long count = s.has("count") && !s.get("count").isJsonNull() ? s.get("count").getAsLong() : 1;
+            if (s.has("amount") && !s.get("amount").isJsonNull()) count = s.get("amount").getAsLong();
+            parts.add(kind + ":" + id + ":" + count);
+        }
+        Collections.sort(parts);
+        return parts;
+    }
+
+    private static String inputKey(List<String> concrete) {
+        return concrete.isEmpty() ? "" : String.join("|", concrete);
+    }
+
+    private static boolean isMultisetSubset(List<String> needle, List<String> haystack) {
+        Map<String,Integer> counts = new HashMap<>();
+        for (String item : haystack) counts.merge(item, 1, Integer::sum);
+        for (String item : needle) {
+            Integer left = counts.get(item);
+            if (left == null || left <= 0) return false;
+            counts.put(item, left - 1);
+        }
+        return true;
+    }
+
+    private static String disambiguateByConcreteInputs(List<RecipeCandidate> candidates, List<String> displayConcrete) {
+        if (candidates == null || candidates.size() < 2 || displayConcrete.isEmpty()) return null;
+        String bestId = null;
+        int bestSize = -1;
+        boolean tie = false;
+        for (RecipeCandidate candidate : candidates) {
+            List<String> req = candidate.concreteInputs();
+            if (req.isEmpty() || !isMultisetSubset(req, displayConcrete)) continue;
+            if (req.size() > bestSize) {
+                bestId = candidate.id();
+                bestSize = req.size();
+                tie = false;
+            } else if (req.size() == bestSize && !candidate.id().equals(bestId)) {
+                tie = true;
+            }
+        }
+        return tie ? null : bestId;
+    }
+
     private static int matchRank(String matchKind) {
         if (matchKind == null) return 0;
         return switch (matchKind) {
@@ -289,19 +349,32 @@ final class Bridge {
         }
         // Attach a viewer layout when (recipe_type|station_type, outputs) is strictly unique
         // across all recipes of that type, without stealing an existing higher-rank match.
+        List<String> concreteIn = concreteInputs(slots);
+        String inKey = inputKey(concreteIn);
+        if (!inKey.isEmpty()) {
+            uniqueInputIds.merge(type + "\n" + inKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+            if (stationType != null && !stationType.equals(type)) {
+                uniqueInputIds.merge(stationType + "\n" + inKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+            }
+        }
         String outKey = outputKey(outputs);
         if (!outKey.isEmpty()) {
+            RecipeCandidate candidate = new RecipeCandidate(id, concreteIn);
             uniqueOutputIds.merge(type + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+            outputCandidates.computeIfAbsent(type + "\n" + outKey, k -> new ArrayList<>()).add(candidate);
             if (stationType != null && !stationType.equals(type)) {
                 uniqueOutputIds.merge(stationType + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+                outputCandidates.computeIfAbsent(stationType + "\n" + outKey, k -> new ArrayList<>()).add(candidate);
             }
             String ns = namespace(type);
             if (!ns.isEmpty()) {
                 uniqueNamespaceOutputIds.merge(ns + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+                namespaceOutputCandidates.computeIfAbsent(ns + "\n" + outKey, k -> new ArrayList<>()).add(candidate);
             }
             String stationNs = namespace(stationType);
             if (!stationNs.isEmpty() && !stationNs.equals(ns)) {
                 uniqueNamespaceOutputIds.merge(stationNs + "\n" + outKey, id, (prev, next) -> prev.equals(next) ? prev : "");
+                namespaceOutputCandidates.computeIfAbsent(stationNs + "\n" + outKey, k -> new ArrayList<>()).add(candidate);
             }
         }
         if (special && outputs.size() == 0 && !hasSlotContent(slots,"input") && !hasSlotContent(slots,"output"))
@@ -562,10 +635,18 @@ final class Bridge {
                 String outKey = outputKey(outputs);
                 String exactKey = outKey.isEmpty() ? null : id + "\n" + outKey;
                 String uniqueOutput = exactKey == null ? null : uniqueOutputIds.get(exactKey);
-                if (exactKey != null && uniqueOutput == null && !uniqueOutputIds.containsKey(exactKey)) {
-                    String ns = namespace(id);
-                    if (!ns.isEmpty()) {
-                        uniqueOutput = uniqueNamespaceOutputIds.get(ns + "\n" + outKey);
+                String ns = namespace(id);
+                if (exactKey != null && uniqueOutput == null && !uniqueOutputIds.containsKey(exactKey) && !ns.isEmpty()) {
+                    uniqueOutput = uniqueNamespaceOutputIds.get(ns + "\n" + outKey);
+                }
+                if (uniqueOutput == null || uniqueOutput.isEmpty()) {
+                    List<String> displayConcrete = concreteInputs(slots);
+                    if (!outKey.isEmpty() && !displayConcrete.isEmpty()) {
+                        List<RecipeCandidate> candidates = outputCandidates.get(exactKey);
+                        if (candidates == null && !ns.isEmpty()) {
+                            candidates = namespaceOutputCandidates.get(ns + "\n" + outKey);
+                        }
+                        uniqueOutput = disambiguateByConcreteInputs(candidates, displayConcrete);
                     }
                 }
                 if (uniqueOutput != null && !uniqueOutput.isEmpty()) {
@@ -574,6 +655,19 @@ final class Bridge {
                         link(types.get(uniqueOutput));
                         recordViewerLayout(uniqueOutput,id,slots,priority,"output_unique");
                         return;
+                    }
+                }
+                List<String> displayConcrete = concreteInputs(slots);
+                String inKey = inputKey(displayConcrete);
+                if (!inKey.isEmpty()) {
+                    String uniqueInput = uniqueInputIds.get(id + "\n" + inKey);
+                    if (uniqueInput != null && !uniqueInput.isEmpty()) {
+                        int priority = categoryPriority(id,types.get(uniqueInput),stationTypes.get(uniqueInput));
+                        if (canOverrideMatch(uniqueInput,priority,"input_unique")) {
+                            link(types.get(uniqueInput));
+                            recordViewerLayout(uniqueInput,id,slots,priority,"input_unique");
+                            return;
+                        }
                     }
                 }
             }

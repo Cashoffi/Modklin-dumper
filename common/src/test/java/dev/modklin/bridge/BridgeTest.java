@@ -1292,4 +1292,93 @@ public class BridgeTest {
         assertEquals("alpha:exact_type",protectedRow.get("category_id").getAsString());
         assertFalse(protectedRow.has("layout_match"));
     }
+
+    @Test public void singleObjectItemInputMatchesByUniqueInputWhenOutputsDiffer() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonObject raw = obj("type","alpha:fluid_extractor",
+                "input",obj("item","minecraft:jungle_log"),
+                "output",obj("id","alpha:latex","amount",2),
+                "result",obj("Name","minecraft:stripped_jungle_log"));
+        JsonArray viewer = new JsonArray();
+        viewer.add(Bridge.slot("item",true,0,20,20,18,18,List.of("minecraft:jungle_log"),1));
+        viewer.add(Bridge.slot("item",false,1,60,20,18,18,List.of("minecraft:stripped_jungle_log"),1));
+        viewer.add(Bridge.slot("fluid",false,2,100,10,18,36,List.of("alpha:latex"),2));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"alpha:fluid_extractor/jungle",raw,new JsonArray(),false,null,"alpha:fluid_extractor");
+            b.new Category("jei","alpha:fluid_extractor","Extractor",140,60)
+                    .display(out,null,viewer);
+        }
+        b.applyLayouts(file);
+        List<String> lines = Files.readAllLines(file);
+        assertEquals(1,lines.size());
+        JsonObject row = parse(lines.get(0));
+        assertEquals("alpha:fluid_extractor/jungle",row.get("id").getAsString());
+        assertEquals("alpha:fluid_extractor",row.get("category_id").getAsString());
+        assertEquals("input_unique",row.get("layout_match").getAsString());
+        assertEquals(3,row.getAsJsonArray("slots").size());
+    }
+
+    @Test public void ambiguousNamespaceOutputsDisambiguateByConcreteInputs() throws IOException {
+        Path file = temp.newFile().toPath();
+        JsonObject rawA = obj("type","alpha:dissolution_chamber",
+                "input",List.of(
+                        obj("item","minecraft:redstone"),
+                        obj("item","minecraft:glass_pane"),
+                        obj("tag","c:gears/diamond"),
+                        obj("item","minecraft:sugar")),
+                "inputFluid",obj("fluid","alpha:latex","amount",1000),
+                "output",obj("id","alpha:speed_addon_tier_2","count",1));
+        JsonObject rawB = obj("type","alpha:dissolution_chamber",
+                "input",List.of(
+                        obj("tag","c:dusts/redstone"),
+                        obj("tag","c:glass_panes/colorless"),
+                        obj("tag","c:gears/diamond"),
+                        obj("item","alpha:speed_addon_tier_1"),
+                        obj("item","minecraft:sugar")),
+                "inputFluid",obj("fluid","alpha:latex","amount",1000),
+                "output",obj("id","alpha:speed_addon_tier_2","count",1));
+
+        JsonArray viewerA = new JsonArray();
+        viewerA.add(Bridge.slot("item",true,0,10,10,18,18,List.of("minecraft:redstone"),1));
+        viewerA.add(Bridge.slot("item",true,1,28,10,18,18,List.of("minecraft:glass_pane"),1));
+        viewerA.add(Bridge.slot("item",true,2,46,10,18,18,List.of("alpha:diamond_gear"),1));
+        viewerA.add(Bridge.slot("item",true,3,64,10,18,18,List.of("minecraft:sugar"),1));
+        viewerA.add(Bridge.slot("fluid",true,4,46,28,18,18,List.of("alpha:latex"),1000));
+        viewerA.add(Bridge.slot("item",false,5,110,18,18,18,List.of("alpha:speed_addon_tier_2"),1));
+
+        JsonArray viewerB = new JsonArray();
+        viewerB.add(Bridge.slot("item",true,0,10,10,18,18,List.of("minecraft:redstone"),1));
+        viewerB.add(Bridge.slot("item",true,1,28,10,18,18,List.of("minecraft:glass_pane","minecraft:white_stained_glass_pane"),1));
+        viewerB.add(Bridge.slot("item",true,2,46,10,18,18,List.of("alpha:diamond_gear"),1));
+        viewerB.add(Bridge.slot("item",true,3,64,10,18,18,List.of("alpha:speed_addon_tier_1"),1));
+        viewerB.add(Bridge.slot("item",true,4,82,10,18,18,List.of("minecraft:sugar"),1));
+        viewerB.add(Bridge.slot("fluid",true,5,46,28,18,18,List.of("alpha:latex"),1000));
+        viewerB.add(Bridge.slot("item",false,6,110,18,18,18,List.of("alpha:speed_addon_tier_2"),1));
+
+        try (BufferedWriter out = Files.newBufferedWriter(file)) {
+            b.manager(out,"alpha:dissolution_chamber/speed_addon_tier_2",rawA,new JsonArray(),false,null,"alpha:dissolution_chamber");
+            b.manager(out,"alpha:dissolution_chamber/alpha.speed_addon_tier_2",rawB,new JsonArray(),false,null,"alpha:dissolution_chamber");
+            var cat = b.new Category("jei","alpha:dissolution","Dissolution",160,82);
+            cat.display(out,null,viewerA);
+            cat.display(out,null,viewerB);
+        }
+        b.applyLayouts(file);
+        List<String> lines = Files.readAllLines(file);
+        assertEquals(2,lines.size());
+        Map<String,JsonObject> byId = new HashMap<>();
+        for (String line : lines) {
+            JsonObject row = parse(line);
+            byId.put(row.get("id").getAsString(),row);
+        }
+        JsonObject matchedA = byId.get("alpha:dissolution_chamber/speed_addon_tier_2");
+        assertEquals("alpha:dissolution",matchedA.get("category_id").getAsString());
+        assertEquals("output_unique",matchedA.get("layout_match").getAsString());
+        assertEquals(6,matchedA.getAsJsonArray("slots").size());
+
+        JsonObject matchedB = byId.get("alpha:dissolution_chamber/alpha.speed_addon_tier_2");
+        assertEquals("alpha:dissolution",matchedB.get("category_id").getAsString());
+        assertEquals("output_unique",matchedB.get("layout_match").getAsString());
+        assertEquals(7,matchedB.getAsJsonArray("slots").size());
+    }
 }

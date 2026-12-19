@@ -225,7 +225,7 @@ final class Resources {
             return;
         }
         String type = text(spec,"type");
-        boolean plainInput = input && fromArray && kind == null && type == null
+        boolean plainInput = input && (fromArray || spec.has("item")) && kind == null && type == null
                 && !name.startsWith("fluid") && !name.startsWith("chemical") && !name.startsWith("energy")
                 && !spec.has("fluid") && !spec.has("chemical") && !spec.has("gas") && !spec.has("energy")
                 && !spec.has("fluid_tag") && !spec.has("fluidTag")
