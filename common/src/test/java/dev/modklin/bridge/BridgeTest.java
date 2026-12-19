@@ -1381,4 +1381,19 @@ public class BridgeTest {
         assertEquals("output_unique",matchedB.get("layout_match").getAsString());
         assertEquals(7,matchedB.getAsJsonArray("slots").size());
     }
+
+    @Test public void tooltipIgnoresSignedPercentages() {
+        for (String line : List.of(
+                "Processing Time Reduction: -10%",
+                "+10% Knockback Resistance",
+                "Energy Efficiency: \u221215%",
+                "Speed: +25,5%")) {
+            JsonObject slot = Bridge.slot("item",false,0,0,0,18,18,List.of("demo:addon"),1);
+            RecipeOutputs.tooltip(slot,line);
+            assertFalse("Should ignore signed percentage in: " + line,slot.has("chance"));
+        }
+        JsonObject chanceSlot = Bridge.slot("item",false,0,0,0,18,18,List.of("demo:dust"),1);
+        RecipeOutputs.tooltip(chanceSlot,"Chance: 12,5%");
+        assertEquals(0.125,chanceSlot.get("chance").getAsDouble(),0.0);
+    }
 }

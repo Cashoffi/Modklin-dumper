@@ -12,7 +12,7 @@ final class RecipeOutputs {
     }
 
     private static final java.util.regex.Pattern PERCENT =
-            java.util.regex.Pattern.compile("(\\d+(?:[.,]\\d+)?)\\s*%");
+            java.util.regex.Pattern.compile("(?<![+\\-\\u2212\\d.,])(\\d+(?:[.,]\\d+)?)\\s*%");
 
     static void tooltip(JsonObject slot, String line) {
         var match = PERCENT.matcher(line);
