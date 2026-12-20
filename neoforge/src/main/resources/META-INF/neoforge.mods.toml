@@ -4,7 +4,7 @@ license="GPL-3.0"
 issueTrackerURL="https://github.com/Cashoffi/Modklin-dumper/issues"
 [[mods]]
 modId="modklin_bridge"
-version="0.1.1+mc1.21.1"
+version="0.1.2+mc1.21.1"
 displayName="Modklin Dumper"
 authors="Cashoffi"
 displayURL="https://github.com/Cashoffi/Modklin-dumper"

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "modklin_bridge",
-  "version": "0.1.1+mc1.21.1",
+  "version": "0.1.2+mc1.21.1",
   "name": "Modklin Dumper",
   "description": "Export recipes, tags and item icons from your Minecraft pack to Modklin.",
   "authors": ["Cashoffi"],
