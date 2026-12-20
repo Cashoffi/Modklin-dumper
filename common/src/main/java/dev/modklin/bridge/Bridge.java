@@ -182,7 +182,8 @@ final class Bridge {
         int colon = id.indexOf(':');
         String path = colon >= 0 ? id.substring(colon + 1) : id;
         return switch (id) {
-            case "jei:information", "minecraft:fuel", "minecraft:compostable", "minecraft:grindstone" -> true;
+            case "jei:information", "minecraft:fuel", "minecraft:compostable",
+                 "minecraft:grindstone", "minecraft:anvil", "minecraft:brewing" -> true;
             default -> path.startsWith("tag_recipes");
         };
     }

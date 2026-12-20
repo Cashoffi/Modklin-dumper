@@ -1396,4 +1396,13 @@ public class BridgeTest {
         RecipeOutputs.tooltip(chanceSlot,"Chance: 12,5%");
         assertEquals(0.125,chanceSlot.get("chance").getAsDouble(),0.0);
     }
+
+    @Test public void informationalCategoriesSkipVanillaAnvilAndBrewingButKeepModdedCrafters() {
+        assertTrue(Bridge.informationalCategory("minecraft:anvil"));
+        assertTrue(Bridge.informationalCategory("minecraft:brewing"));
+        assertTrue(Bridge.informationalCategory("minecraft:grindstone"));
+        assertFalse(Bridge.informationalCategory("mysticalagriculture:enchanter"));
+        assertFalse(Bridge.informationalCategory("enderio:enchanting"));
+        assertFalse(Bridge.informationalCategory("apothic_enchanting:enchanting"));
+    }
 }
